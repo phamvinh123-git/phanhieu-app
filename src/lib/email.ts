@@ -92,7 +92,7 @@ export async function notifyBranchTasksAssigned(
     const to = await getDepartmentLeadEmails(task.departmentIds);
     const deptNames = task.departmentIds.map((id) => deptNameById.get(id) ?? "").filter(Boolean);
     const dueText = task.dueDate
-      ? new Date(task.dueDate).toLocaleDateString("vi-VN")
+      ? new Date(task.dueDate).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })
       : "chưa đặt hạn";
     await sendMail(
       to,
@@ -121,7 +121,7 @@ export async function notifyDueSoon(
 ) {
   for (const item of items) {
     const to = await getDepartmentLeadEmails(item.departmentIds);
-    const dueText = new Date(item.dueDate).toLocaleDateString("vi-VN");
+    const dueText = new Date(item.dueDate).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
     await sendMail(
       to,
       `[Nhắc hạn] Sắp đến hạn: ${item.title}`,
@@ -141,7 +141,7 @@ export async function sendReminderEmail(
   actorName: string,
   note: string
 ) {
-  const dueText = task.dueDate ? new Date(task.dueDate).toLocaleDateString("vi-VN") : "chưa đặt hạn";
+  const dueText = task.dueDate ? new Date(task.dueDate).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "chưa đặt hạn";
   await sendMail(
     to,
     `[Nhắc nhở] ${task.title}`,

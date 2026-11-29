@@ -303,7 +303,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
   const [step, setStep] = useState<1 | 2>(1);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [title, setTitle] = useState("");
-  const [meetingDate, setMeetingDate] = useState(new Date().toISOString().slice(0, 10));
+  const [meetingDate, setMeetingDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
   const [content, setContent] = useState("");
   const [extracting, setExtracting] = useState(false);
   const [rows, setRows] = useState<ExtractedRow[]>([]);

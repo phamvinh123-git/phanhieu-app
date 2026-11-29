@@ -30,7 +30,7 @@ function timeAgo(iso: string) {
   if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
   if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} ngày trước`;
-  return new Date(iso).toLocaleDateString("vi-VN");
+  return new Date(iso).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 }
 
 export function NotificationBell() {

@@ -8,7 +8,7 @@ import { useMe } from "./MeProvider";
 import { MeetingFiles } from "./MeetingFiles";
 import { ModalShell } from "./ModalShell";
 import { can, type ModuleCode, type RoleCode } from "@/lib/rbac-config";
-import { PageHeader, StatusBadge, STATUS_META, PRIORITY_META, isOverdue, formatDate } from "./ui";
+import { PageHeader, StatusBadge, STATUS_META, PRIORITY_META, isOverdue, formatDate, formatDateTime } from "./ui";
 
 type Level = "branch" | "department";
 
@@ -1082,7 +1082,7 @@ function TaskDetailDrawer({
                     <div className="min-w-0 flex-1 rounded-lg bg-background px-3 py-2">
                       <p className="text-xs font-semibold text-ink">
                         {c.userName ?? "Người dùng"}
-                        {c.createdAt && <span className="ml-1.5 font-normal text-muted">{new Date(c.createdAt).toLocaleString("vi-VN")}</span>}
+                        {c.createdAt && <span className="ml-1.5 font-normal text-muted">{formatDateTime(c.createdAt)}</span>}
                       </p>
                       <p className="mt-0.5 whitespace-pre-line text-sm text-ink">{c.content}</p>
                     </div>

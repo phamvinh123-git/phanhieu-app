@@ -122,7 +122,7 @@ export function MeetingFiles({ meetingId, canEdit, onChanged }: { meetingId: num
                 >
                   <span className="block truncate text-sm font-medium text-ink hover:text-red-700">{f.originalName}</span>
                   <span className="block text-xs text-muted">
-                    {formatSize(f.size)} · {new Date(f.createdAt).toLocaleDateString("vi-VN")}
+                    {formatSize(f.size)} · {new Date(f.createdAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
                     {f.uploadedByName ? ` · ${f.uploadedByName}` : ""}
                   </span>
                 </a>

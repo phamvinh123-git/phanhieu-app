@@ -15,6 +15,7 @@ import {
   isOverdue,
   isDueSoon,
   formatDate,
+  hourVN,
   type TaskStatus,
 } from "@/components/ui";
 
@@ -100,7 +101,7 @@ export default function DashboardHome() {
     return ds.map((d) => d.code).join(", ");
   };
 
-  const hour = new Date().getHours();
+  const hour = hourVN();
   const greeting = hour < 11 ? "Chào buổi sáng" : hour < 14 ? "Chào buổi trưa" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối";
   const loading = tasks === null;
 

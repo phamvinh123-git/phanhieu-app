@@ -160,7 +160,7 @@ export default function ReportsPage() {
       [code, name, x.total, x.todo, x.inProgress, x.done, x.overdue, x.multi, x.total ? Math.round((x.done / x.total) * 100) : 0];
     const range = fromDate || toDate ? ` (hạn ${fromDate || "…"} → ${toDate || "…"})` : "";
     const lines = [
-      [`Thống kê công việc theo đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN")}`].map(esc).join(","),
+      [`Thống kê công việc theo đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`].map(esc).join(","),
       head.map(esc).join(","),
       ...deptTable.list.map((x) => line(x, x.code, x.name).map(esc).join(",")),
       line(deptTable.sum, "", "Tổng (việc liên phòng tính cho từng phòng)").map(esc).join(","),

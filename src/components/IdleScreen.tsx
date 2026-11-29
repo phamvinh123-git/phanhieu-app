@@ -76,9 +76,9 @@ export function IdleScreen() {
     };
   }, []);
 
-  const time = now?.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) ?? "";
+  const time = now?.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" }) ?? "";
   const seconds = now ? String(now.getSeconds()).padStart(2, "0") : "";
-  const date = now?.toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }) ?? "";
+  const date = now?.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }) ?? "";
 
   return (
     <AnimatePresence>

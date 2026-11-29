@@ -38,9 +38,28 @@ export function isDueSoon(t: { status: string; dueDate: string | null }, days = 
   return due - Date.now() <= days * 86400000;
 }
 
+/** Múi giờ hiển thị của toàn hệ thống: giờ Việt Nam (GMT+7), không phụ thuộc thiết bị/máy chủ */
+export const VN_TZ = "Asia/Ho_Chi_Minh";
+
 export function formatDate(d: string | Date | null | undefined) {
   if (!d) return "";
-  return new Date(d).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return new Date(d).toLocaleDateString("vi-VN", { timeZone: VN_TZ, day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+/** dd/mm/yyyy hh:mm:ss theo giờ Việt Nam */
+export function formatDateTime(d: string | Date | null | undefined) {
+  if (!d) return "";
+  return new Date(d).toLocaleString("vi-VN", { timeZone: VN_TZ });
+}
+
+/** Ngày hôm nay theo giờ Việt Nam, dạng yyyy-mm-dd (cho ô chọn ngày) */
+export function todayVNYmd() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: VN_TZ }).format(new Date());
+}
+
+/** Giờ hiện tại (0–23) theo giờ Việt Nam */
+export function hourVN() {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: VN_TZ, hour: "2-digit", hour12: false }).format(new Date())) % 24;
 }
 
 export function StatusBadge({ status, overdue }: { status: TaskStatus; overdue?: boolean }) {
