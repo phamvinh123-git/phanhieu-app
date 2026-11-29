@@ -175,6 +175,31 @@ npm ci --no-audit --no-fund
 npm run build
 echo ">> Đồng bộ cấu trúc bảng..."
 npx drizzle-kit push
+
+# ---- 4b. Sửa một lần các mốc giờ do database tự điền khi PostgreSQL để múi giờ khác UTC ----
+# (Trước đây giờ này bị hiển thị lệch +7 tiếng.) Đã sao lưu database ở bước trên.
+TZ_MARK=/root/backups/phanhieu/.timestamps-utc-fixed
+if [ ! -f "$TZ_MARK" ] && command -v psql >/dev/null 2>&1; then
+  DBTZ=$(psql "$DATABASE_URL" -Atc "show timezone" 2>/dev/null || true)
+  if [ -n "$DBTZ" ] && [ "$DBTZ" != "UTC" ] && [ "$DBTZ" != "Etc/UTC" ] && [ "$DBTZ" != "GMT" ]; then
+    echo ">> Chuẩn hoá giờ đã lưu từ múi giờ $DBTZ về UTC (chỉ chạy một lần)..."
+    FIX=""
+    for tc in departments:created_at users:created_at user_roles:created_at meetings:created_at \
+              tasks:created_at tasks:updated_at task_comments:created_at task_status_history:changed_at \
+              meeting_files:created_at notifications:created_at audit_logs:created_at; do
+      t=${tc%%:*}; c=${tc##*:}
+      FIX="$FIX UPDATE $t SET $c = ($c AT TIME ZONE '$DBTZ') AT TIME ZONE 'UTC';"
+    done
+    if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "BEGIN; $FIX COMMIT;" >/dev/null; then
+      mkdir -p /root/backups/phanhieu && date -u > "$TZ_MARK"
+      echo ">> Đã chuẩn hoá giờ."
+    else
+      echo "!! Không chuẩn hoá được giờ (dữ liệu giữ nguyên)."
+    fi
+  else
+    mkdir -p /root/backups/phanhieu && date -u > "$TZ_MARK"
+  fi
+fi
 echo ">> Khởi tạo dữ liệu nếu database còn trống..."
 npx tsx src/db/seed.ts
 rm -f credentials.generated.csv
