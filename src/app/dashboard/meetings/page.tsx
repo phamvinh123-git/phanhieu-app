@@ -17,6 +17,9 @@ import {
   Eye,
   Paperclip,
   ClipboardCheck,
+  Pencil,
+  RotateCcw,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { MeetingFiles, uploadMeetingFiles, FILE_ACCEPT, formatSize } from "@/components/MeetingFiles";
@@ -63,6 +66,8 @@ export default function MeetingsPage() {
   const [loading, setLoading] = useState(true);
   const [showWizard, setShowWizard] = useState(false);
   const [viewing, setViewing] = useState<Meeting | null>(null);
+  const [editingTasks, setEditingTasks] = useState<Meeting | null>(null);
+  const [deleting, setDeleting] = useState<Meeting | null>(null);
   const [progress, setProgress] = useState<Record<number, MeetingProgress>>({});
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -207,6 +212,21 @@ export default function MeetingsPage() {
                         <button onClick={() => setViewing(m)} className="btn btn-secondary btn-sm">
                           <Eye className="h-3.5 w-3.5" /> Xem
                         </button>
+                        {canCreate && m.status === "draft" && (
+                          <button onClick={() => setEditingTasks(m)} className="btn btn-primary btn-sm">
+                            <Pencil className="h-3.5 w-3.5" /> Sửa đầu việc
+                          </button>
+                        )}
+                        {canCreate && m.status === "draft" && (
+                          <button
+                            onClick={() => setDeleting(m)}
+                            title="Xoá biên bản này"
+                            aria-label="Xoá biên bản"
+                            className="btn btn-secondary btn-sm !px-2 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {canCreate && (
                           <button onClick={() => toggleReviewed(m)} className="btn btn-soft btn-sm">
                             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -253,6 +273,28 @@ export default function MeetingsPage() {
                 </Link>
               </div>
             ) : null}
+            {canCreate && viewing.status === "draft" && (
+              <div className="mb-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => {
+                    setEditingTasks(viewing);
+                    setViewing(null);
+                  }}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Pencil className="h-4 w-4" /> Chỉnh sửa đầu công việc
+                </button>
+                <button
+                  onClick={() => {
+                    setDeleting(viewing);
+                    setViewing(null);
+                  }}
+                  className="btn btn-secondary btn-sm text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 className="h-4 w-4" /> Xoá biên bản
+                </button>
+              </div>
+            )}
             <MeetingFiles meetingId={viewing.id} canEdit={Boolean(canCreate)} onChanged={load} />
             <h3 className="mb-2 text-[13px] font-semibold text-muted">Nội dung / kết luận</h3>
             {viewing.content ? (
@@ -261,6 +303,33 @@ export default function MeetingsPage() {
               <p className="text-sm text-muted">Biên bản không có nội dung.</p>
             )}
           </ModalShell>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {deleting && (
+          <DeleteMeetingDialog
+            meeting={deleting}
+            taskCount={progress[deleting.id]?.total ?? 0}
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              setDeleting(null);
+              load();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {editingTasks && (
+          <MeetingTasksEditor
+            meeting={editingTasks}
+            onClose={() => setEditingTasks(null)}
+            onSaved={() => {
+              setEditingTasks(null);
+              load();
+            }}
+          />
         )}
       </AnimatePresence>
 
@@ -739,6 +808,330 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
           </motion.div>
         )}
       </AnimatePresence>
+    </ModalShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Chỉnh sửa các đầu công việc của một biên bản đang ở trạng thái Nháp
+// ---------------------------------------------------------------------------
+
+type EditRow = {
+  key: string;
+  id?: number; // không có = việc mới thêm
+  title: string;
+  departmentIds: number[];
+  priority: "low" | "normal" | "high" | "urgent";
+  dueDate: string;
+  status?: "todo" | "in_progress" | "done";
+  deleted?: boolean;
+  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string };
+};
+
+const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
+const ymdVN = (iso: string | null) =>
+  iso ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso)) : "";
+const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; onClose: () => void; onSaved: () => void }) {
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [rows, setRows] = useState<EditRow[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetch("/api/org").then((r) => r.json()),
+      fetch("/api/tasks?level=branch").then((r) => r.json()),
+    ]).then(([o, t]) => {
+      setDepartments(o.departments ?? []);
+      type T = { id: number; title: string; meetingId: number | null; priority: EditRow["priority"]; dueDate: string | null; status: EditRow["status"]; departments?: { id: number }[]; createdAt: string };
+      const list = ((t.tasks ?? []) as T[])
+        .filter((x) => x.meetingId === meeting.id)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+      setRows(
+        list.map((x) => {
+          const base = {
+            title: x.title,
+            departmentIds: (x.departments ?? []).map((d) => d.id),
+            priority: x.priority,
+            dueDate: ymdVN(x.dueDate),
+          };
+          return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } };
+        })
+      );
+    });
+  }, [meeting.id]);
+
+  const update = (key: string, patch: Partial<EditRow>) =>
+    setRows((rs) => (rs ?? []).map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const toggleDept = (key: string, id: number) =>
+    setRows((rs) =>
+      (rs ?? []).map((r) =>
+        r.key === key
+          ? { ...r, departmentIds: r.departmentIds.includes(id) ? r.departmentIds.filter((x) => x !== id) : [...r.departmentIds, id] }
+          : r
+      )
+    );
+  const addRow = () =>
+    setRows((rs) => [
+      ...(rs ?? []),
+      { key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "" },
+    ]);
+
+  const changed = (r: EditRow) =>
+    !!r.orig &&
+    (r.title.trim() !== r.orig.title ||
+      r.priority !== r.orig.priority ||
+      r.dueDate !== r.orig.dueDate ||
+      !sameIds(r.departmentIds, r.orig.departmentIds));
+
+  const live = (rows ?? []).filter((r) => !r.deleted);
+  const pending = {
+    edit: (rows ?? []).filter((r) => r.id && !r.deleted && changed(r)).length,
+    del: (rows ?? []).filter((r) => r.id && r.deleted).length,
+    add: (rows ?? []).filter((r) => !r.id && !r.deleted).length,
+  };
+  const invalid = live.some((r) => !r.title.trim() || r.departmentIds.length === 0);
+
+  async function save() {
+    if (!rows) return;
+    if (pending.del && !confirm(`Xoá ${pending.del} đầu công việc? Trao đổi và lịch sử của các việc này cũng bị xoá.`)) return;
+    setSaving(true);
+    setError(null);
+    const fail: string[] = [];
+    const call = async (url: string, init: RequestInit, label: string) => {
+      const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
+      if (!res.ok) fail.push(`${label}: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
+    };
+    for (const r of rows) {
+      const name = r.title.trim() || "(chưa có tên)";
+      if (r.id && r.deleted) await call(`/api/tasks/${r.id}`, { method: "DELETE" }, name);
+      else if (r.id && changed(r)) {
+        const body: Record<string, unknown> = {};
+        if (r.title.trim() !== r.orig!.title) body.title = r.title.trim();
+        if (r.priority !== r.orig!.priority) body.priority = r.priority;
+        if (r.dueDate !== r.orig!.dueDate) body.dueDate = r.dueDate || null;
+        if (!sameIds(r.departmentIds, r.orig!.departmentIds)) body.departmentIds = r.departmentIds;
+        await call(`/api/tasks/${r.id}`, { method: "PATCH", body: JSON.stringify(body) }, name);
+      } else if (!r.id && !r.deleted) {
+        await call(
+          "/api/tasks",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              level: "branch",
+              title: r.title.trim(),
+              departmentIds: r.departmentIds,
+              priority: r.priority,
+              dueDate: r.dueDate || null,
+              meetingId: meeting.id,
+            }),
+          },
+          name
+        );
+      }
+    }
+    setSaving(false);
+    if (fail.length) setError(`Một số thay đổi chưa lưu được — ${fail.join("; ")}`);
+    else onSaved();
+  }
+
+  const total = pending.edit + pending.del + pending.add;
+
+  return (
+    <ModalShell onClose={() => !saving && onClose()} maxWidth="max-w-3xl">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-medium tabular-nums text-muted">BB-{String(meeting.id).padStart(3, "0")} · Bản nháp</p>
+          <h2 className="text-lg font-semibold text-ink">Chỉnh sửa đầu công việc</h2>
+          <p className="truncate text-sm text-muted">{meeting.title}</p>
+        </div>
+        <button onClick={onClose} disabled={saving} aria-label="Đóng" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      {rows === null ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-lg bg-slate-100" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            <b className="text-ink">{live.length}</b> đầu công việc. Sửa trực tiếp rồi bấm <b className="text-ink">Lưu thay đổi</b>; phòng được thêm mới sẽ nhận thông báo.
+          </p>
+          <div className="space-y-2.5">
+            {rows.map((r) => (
+              <div
+                key={r.key}
+                className={`rounded-lg border p-3 ${
+                  r.deleted ? "border-dashed border-red-200 bg-red-50/40" : !r.id ? "border-emerald-200 bg-emerald-50/30" : changed(r) ? "border-amber-300 bg-amber-50/30" : "border-line"
+                }`}
+              >
+                {r.deleted ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="min-w-0 truncate text-sm text-muted line-through">{r.title}</p>
+                    <button onClick={() => update(r.key, { deleted: false })} className="btn btn-secondary btn-sm shrink-0">
+                      <RotateCcw className="h-3.5 w-3.5" /> Hoàn tác
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mb-2 flex items-start gap-2">
+                      <textarea
+                        value={r.title}
+                        onChange={(e) => update(r.key, { title: e.target.value })}
+                        rows={Math.min(5, Math.max(2, Math.ceil(r.title.length / 80)))}
+                        aria-label="Tên đầu công việc"
+                        placeholder="Nhập tên đầu công việc"
+                        className="field flex-1 resize-y text-[14px] leading-snug"
+                      />
+                      <button
+                        onClick={() => (r.id ? update(r.key, { deleted: true }) : setRows((rs) => (rs ?? []).filter((x) => x.key !== r.key)))}
+                        title="Xoá đầu công việc này"
+                        aria-label="Xoá đầu công việc"
+                        className="mt-1 text-slate-300 transition-colors hover:text-red-500"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {departments.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => toggleDept(r.key, d.id)}
+                          title={d.name}
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                            r.departmentIds.includes(d.id) ? "bg-red-600 text-white" : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                          }`}
+                        >
+                          {d.code}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={r.priority}
+                        onChange={(e) => update(r.key, { priority: e.target.value as EditRow["priority"] })}
+                        aria-label="Mức ưu tiên"
+                        className="field h-9 text-[13px]"
+                      >
+                        <option value="low">Ưu tiên thấp</option>
+                        <option value="normal">Ưu tiên bình thường</option>
+                        <option value="high">Ưu tiên cao</option>
+                        <option value="urgent">Khẩn cấp</option>
+                      </select>
+                      <input
+                        type="date"
+                        value={r.dueDate}
+                        onChange={(e) => update(r.key, { dueDate: e.target.value })}
+                        aria-label="Hạn hoàn thành"
+                        className={`field h-9 text-[13px] ${r.dueDate ? "" : "border-[#F5C27A] bg-[#FFF8EE]"}`}
+                      />
+                    </div>
+                    <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs">
+                      {!r.id && <span className="font-medium text-emerald-700">Việc mới</span>}
+                      {r.id && changed(r) && <span className="font-medium text-amber-700">Đã sửa</span>}
+                      {r.status && <span className="text-muted">Trạng thái: {STATUS_VN[r.status]}</span>}
+                      {!r.dueDate && <span className="text-[#B45309]">Chưa có hạn hoàn thành</span>}
+                      {r.departmentIds.length === 0 && <span className="text-red-500">Chưa chọn phòng</span>}
+                    </p>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          <button onClick={addRow} className="btn btn-secondary mt-3 w-full border-dashed">
+            <Plus className="h-4 w-4" /> Thêm đầu công việc
+          </button>
+
+          {error && <p role="alert" className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">{error}</p>}
+
+          <div className="sticky bottom-0 -mx-6 -mb-6 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-6 py-3">
+            <p className="text-xs text-muted">
+              {total === 0
+                ? "Chưa có thay đổi"
+                : [pending.edit && `${pending.edit} sửa`, pending.add && `${pending.add} thêm`, pending.del && `${pending.del} xoá`].filter(Boolean).join(" · ")}
+            </p>
+            <div className="flex gap-2">
+              <button onClick={onClose} disabled={saving} className="btn btn-secondary">
+                Huỷ
+              </button>
+              <button onClick={save} disabled={saving || total === 0 || invalid} className="btn btn-primary">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                {saving ? "Đang lưu..." : "Lưu thay đổi"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </ModalShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Xác nhận xoá biên bản (chỉ biên bản Nháp)
+// ---------------------------------------------------------------------------
+function DeleteMeetingDialog({
+  meeting,
+  taskCount,
+  onClose,
+  onDeleted,
+}: {
+  meeting: Meeting;
+  taskCount: number;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function confirmDelete() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/meetings/${meeting.id}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (res.ok) onDeleted();
+    else setError(data.error ?? "Không xoá được biên bản");
+  }
+  return (
+    <ModalShell onClose={() => !busy && onClose()}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <Trash2 className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-lg font-semibold text-ink">Xoá biên bản này?</h3>
+          <p className="mt-1 text-sm font-medium text-ink">
+            BB-{String(meeting.id).padStart(3, "0")} · {meeting.title}
+          </p>
+          <ul className="mt-3 space-y-1 text-sm text-muted">
+            <li>
+              • Xoá luôn <b className="text-ink">{taskCount}</b> đầu công việc đã giao từ biên bản này, kèm trao đổi và lịch sử của chúng.
+            </li>
+            {!!meeting.fileCount && (
+              <li>
+                • Xoá <b className="text-ink">{meeting.fileCount}</b> file biên bản gốc.
+              </li>
+            )}
+            <li>• Không hoàn tác được. Thao tác được ghi vào Lịch sử truy vết.</li>
+          </ul>
+        </div>
+      </div>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">{error}</p>}
+      <div className="mt-6 flex justify-end gap-2">
+        <button onClick={onClose} disabled={busy} className="btn btn-secondary">
+          Huỷ
+        </button>
+        <button onClick={confirmDelete} disabled={busy} className="btn btn-primary !bg-red-600 hover:!bg-red-700">
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {busy ? "Đang xoá..." : "Xoá biên bản"}
+        </button>
+      </div>
     </ModalShell>
   );
 }

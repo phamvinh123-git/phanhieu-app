@@ -6,6 +6,7 @@ import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction, resolveScope, type ScopeFilter } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
 import { audit } from "@/lib/audit";
+import { notifyAssigned } from "@/lib/notifications";
 
 const LEVEL_MODULE: Record<string, ModuleCode> = {
   branch: "branch_tasks",
@@ -119,6 +120,39 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  // ---- Đổi phòng phụ trách (nhiệm vụ cấp Phân hiệu) — người có quyền giao việc ----
+  let deptChange: { from: string[]; to: string[] } | null = null;
+  if (Array.isArray(body.departmentIds) && task.level === "branch" && hasAction(session, moduleCode, "assign")) {
+    if (!(await inTaskScope(task, resolveScope(session, moduleCode, "assign")))) {
+      return jsonError("Công việc ngoài phạm vi của bạn", 403);
+    }
+    const nextIds = [...new Set((body.departmentIds as unknown[]).map((x) => Number(x)).filter(Boolean))];
+    if (nextIds.length === 0) return jsonError("Chọn ít nhất 1 phòng phụ trách");
+    const valid = await db.select().from(departments).where(inArray(departments.id, nextIds));
+    if (valid.length !== nextIds.length) return jsonError("Phòng ban không hợp lệ");
+    const curIds = await getTaskDepartmentIds(task.id);
+    const same = curIds.length === nextIds.length && curIds.every((x) => nextIds.includes(x));
+    if (!same) {
+      const all = await db.select().from(departments);
+      const code = (id: number) => all.find((d) => d.id === id)?.code ?? String(id);
+      await db.transaction(async (tx) => {
+        await tx.delete(taskDepartments).where(eq(taskDepartments.taskId, task.id));
+        await tx.insert(taskDepartments).values(nextIds.map((departmentId) => ({ taskId: task.id, departmentId })));
+      });
+      deptChange = { from: curIds.map(code), to: nextIds.map(code) };
+    }
+  }
+
+  if (Object.keys(updates).length === 0 && deptChange) {
+    await audit(session, "task.update", `Đổi phòng phụ trách "${task.title}": ${deptChange.from.join(", ")} → ${deptChange.to.join(", ")}`, {
+      entityId: task.id,
+      meta: { departments: deptChange },
+    });
+    await notifyAssigned([task.id], session); // phòng mới thêm nhận thông báo (phòng cũ không bị báo lại)
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+    return NextResponse.json({ task: row });
+  }
+
   if (Object.keys(updates).length === 0) {
     return jsonError("Không có thay đổi hợp lệ hoặc không có quyền", 403);
   }
@@ -143,12 +177,38 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (updates.priority !== undefined && updates.priority !== task.priority) changed.priority = { from: task.priority, to: updates.priority };
   if (updates.dueDate !== undefined && ymd(updates.dueDate) !== ymd(task.dueDate))
     changed.dueDate = { from: ymd(task.dueDate), to: ymd(updates.dueDate) };
+  if (deptChange) changed.departments = { from: deptChange.from.join(", "), to: deptChange.to.join(", ") };
   if (Object.keys(changed).length) {
-    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", priority: "mức ưu tiên", dueDate: "hạn" };
+    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách" };
     await audit(session, "task.update", `Sửa ${Object.keys(changed).map((k) => FIELD_VN[k]).join(", ")} của "${row.title}"`, {
       entityId: task.id,
       meta: changed,
     });
   }
+  if (deptChange) await notifyAssigned([task.id], session);
   return NextResponse.json({ task: row });
+}
+
+/** Xoá một nhiệm vụ (người có quyền giao việc, ví dụ Thư ký Phân hiệu). */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await requireSession();
+  if (!isSession(session)) return session;
+  const { id } = await params;
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, Number(id)));
+  if (!task) return jsonError("Không tìm thấy công việc", 404);
+  const moduleCode = LEVEL_MODULE[task.level];
+  if (!hasAction(session, moduleCode, "assign")) return jsonError("Không có quyền xoá công việc", 403);
+  if (!(await inTaskScope(task, resolveScope(session, moduleCode, "assign")))) {
+    return jsonError("Công việc ngoài phạm vi của bạn", 403);
+  }
+  const deptIds = await getTaskDepartmentIds(task.id);
+  const codes = deptIds.length
+    ? (await db.select().from(departments).where(inArray(departments.id, deptIds))).map((d) => d.code)
+    : [];
+  await db.delete(tasks).where(eq(tasks.id, task.id));
+  await audit(session, "task.delete", `Xoá công việc "${task.title}"${codes.length ? ` (${codes.join(", ")})` : ""}`, {
+    entityId: task.id,
+    meta: { meetingId: task.meetingId, status: task.status },
+  });
+  return NextResponse.json({ ok: true });
 }

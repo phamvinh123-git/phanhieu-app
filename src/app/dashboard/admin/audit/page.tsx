@@ -49,7 +49,7 @@ const ENTITY_META: Record<string, { label: string; icon: React.ComponentType<{ c
   user: { label: "Tài khoản", icon: UserCog, cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
   system: { label: "Hệ thống", icon: Server, cls: "bg-slate-100 text-slate-700 ring-slate-200" },
 };
-const DANGER = new Set(["auth.login_failed", "user.lock", "user.auto_lock", "system.reset_work_data", "meeting.file_delete"]);
+const DANGER = new Set(["meeting.delete", "task.delete", "auth.login_failed", "user.lock", "user.auto_lock", "system.reset_work_data", "meeting.file_delete"]);
 
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 function shiftDays(ymd: string, n: number) {
@@ -93,7 +93,7 @@ function device(ua: string | null) {
   return [browser, os].filter(Boolean).join(" · ") || ua.slice(0, 40);
 }
 
-const FIELD_VN: Record<string, string> = { title: "Tiêu đề", description: "Mô tả", priority: "Ưu tiên", dueDate: "Hạn", from: "Từ", to: "Sang" };
+const FIELD_VN: Record<string, string> = { departments: "Phòng phụ trách", title: "Tiêu đề", description: "Mô tả", priority: "Ưu tiên", dueDate: "Hạn", from: "Từ", to: "Sang" };
 const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
 const PRIORITY_VN: Record<string, string> = { low: "Thấp", normal: "Bình thường", high: "Cao", urgent: "Khẩn" };
 function val(v: unknown) {
