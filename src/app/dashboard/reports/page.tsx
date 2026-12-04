@@ -206,13 +206,15 @@ export default function ReportsPage() {
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
       todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
+      // Trưởng phòng chỉ thấy (các) phòng của mình — không liệt kê phòng phối hợp với số liệu không đầy đủ
       byDept: [...byDept.entries()]
+        .filter(([id]) => !ownDeptIds || ownDeptIds.has(id))
         .map(([id, v]) => ({ id, name: depts.find((d) => d.id === id)?.name ?? "Chưa xác định", ...v }))
         .sort((a, b) => b.total - a.total),
       months,
       monthMax: Math.max(1, ...months.map(([, v]) => v.total)),
     };
-  }, [filtered, depts]);
+  }, [filtered, depts, ownDeptIds]);
 
   const loading = tasks === null;
   const deptName = (t: Task) =>
@@ -336,7 +338,10 @@ export default function ReportsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex items-center gap-2">
             <Table2 className="h-[18px] w-[18px] text-red-700" />
-            <h2 className="text-[17px] font-semibold text-ink">Thống kê theo từng phòng</h2>
+            <div>
+              <h2 className="text-[17px] font-semibold text-ink">Thống kê theo từng phòng</h2>
+              <p className="text-xs text-muted">{ownDeptIds ? "Phạm vi: phòng của bạn" : "Phạm vi: toàn Phân hiệu"}</p>
+            </div>
           </div>
           <button onClick={exportDeptCsv} disabled={loading} className="btn btn-secondary btn-sm">
             <Download className="h-3.5 w-3.5" /> Xuất Excel
@@ -514,7 +519,10 @@ export default function ReportsPage() {
 
         {/* Theo đơn vị */}
         <section className="todo-card p-5">
-          <h2 className="mb-4 text-[17px] font-semibold text-ink">Thống kê theo đơn vị</h2>
+          <h2 className="text-[17px] font-semibold text-ink">Thống kê theo đơn vị</h2>
+          <p className="mb-4 mt-0.5 text-xs text-muted">
+            {ownDeptIds ? "Phạm vi: phòng của bạn" : "Phạm vi: toàn Phân hiệu"} · việc liên phòng tính cho mỗi phòng tham gia
+          </p>
           {loading ? (
             <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
           ) : stats.byDept.length === 0 ? (
