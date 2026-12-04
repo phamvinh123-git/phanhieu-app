@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, BarChart3, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, CircleAlert } from "lucide-react";
+import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, CircleAlert } from "lucide-react";
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
 import { PageHeader, KpiCard, EmptyState, STATUS_META, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
@@ -248,22 +248,6 @@ export default function ReportsPage() {
         byDept.set(id, e);
       }
     }
-    // Theo tháng của hạn hoàn thành: mỗi tháng bao nhiêu việc đến hạn, đã xong / quá hạn / chưa đến hạn
-    const byMonth = new Map<string, { total: number; done: number; overdue: number }>();
-    let noDue = 0;
-    for (const t of filtered) {
-      if (!t.dueDate) {
-        noDue++;
-        continue;
-      }
-      const k = t.dueDate.slice(0, 7);
-      const e = byMonth.get(k) ?? { total: 0, done: 0, overdue: 0 };
-      e.total++;
-      if (t.status === "done") e.done++;
-      else if (isOverdue(t)) e.overdue++;
-      byMonth.set(k, e);
-    }
-    const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-8);
     return {
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
@@ -275,8 +259,6 @@ export default function ReportsPage() {
         .filter(([id]) => !ownDeptIds || ownDeptIds.has(id))
         .map(([id, v]) => ({ id, name: depts.find((d) => d.id === id)?.name ?? "Chưa xác định", ...v }))
         .sort((a, b) => b.total - a.total),
-      months,
-      noDue,
     };
   }, [filtered, depts, ownDeptIds]);
 
@@ -552,63 +534,7 @@ export default function ReportsPage() {
         )}
       </section>
 
-      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
-        {/* Việc phải hoàn thành trong từng tháng (theo hạn hoàn thành) — viết bằng chữ cho dễ hiểu */}
-        <section className="todo-card p-5">
-          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Việc phải hoàn thành trong từng tháng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-              <>Mỗi dòng là một tháng: có bao nhiêu việc <b className="text-ink">phải xong trong tháng đó</b> (theo hạn hoàn thành), đã xong bao nhiêu, còn bao nhiêu.</>,
-              <>Thanh màu: <b className="text-done">xanh lá</b> = đã xong, <b className="text-overdue">đỏ</b> = đã quá hạn mà chưa xong, <b className="text-todo">cam</b> = chưa xong nhưng chưa tới hạn.</>,
-              <>Việc chưa đặt hạn được đếm riêng ở dòng cuối. Số liệu theo bộ lọc phía trên.</>,
-            ]} /></h2>
-          <p className="mb-4 mt-0.5 text-xs text-muted">Tính theo hạn hoàn thành: việc có hạn trong tháng nào thì xếp vào tháng đó</p>
-          {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
-          ) : stats.months.length === 0 && stats.noDue === 0 ? (
-            <EmptyState icon={BarChart3} title="Chưa có công việc" />
-          ) : (
-            <ul className="space-y-3.5">
-              {stats.months.map(([m, v]) => {
-                const pending = v.total - v.done - v.overdue;
-                return (
-                  <li key={m}>
-                    <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[13px]">
-                      <span className="font-semibold text-ink">
-                        Tháng {Number(m.slice(5))}/{m.slice(0, 4)}
-                        <span className="ml-1.5 font-normal text-muted">· {v.total} việc phải xong</span>
-                      </span>
-                      <span className="tabular-nums text-muted">
-                        <span className="font-medium text-done">{v.done} đã xong</span>
-                        {v.overdue > 0 && <span className="font-medium text-overdue"> · {v.overdue} quá hạn</span>}
-                        {pending > 0 && <span className="font-medium text-todo"> · {pending} chưa tới hạn</span>}
-                      </span>
-                    </div>
-                    <div className="flex h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full bg-done" style={{ width: `${(v.done / v.total) * 100}%` }} />
-                      <div className="h-full bg-overdue" style={{ width: `${(v.overdue / v.total) * 100}%` }} />
-                      <div className="h-full bg-todo" style={{ width: `${(pending / v.total) * 100}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
-              {stats.months.length > 0 && (
-                <li className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> Đã xong</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-overdue" /> Quá hạn, chưa xong</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-todo" /> Chưa tới hạn</span>
-                </li>
-              )}
-              {stats.noDue > 0 && (
-                <li className="flex items-baseline justify-between gap-3 border-t border-dashed border-line pt-3 text-[13px]">
-                  <span className="font-semibold text-ink">Chưa đặt hạn</span>
-                  <span className="text-muted">
-                    <b className="text-ink">{stats.noDue}</b> việc · nên bổ sung hạn để theo dõi
-                  </span>
-                </li>
-              )}
-            </ul>
-          )}
-        </section>
-
+      <div className="mt-5">
         {/* Theo đơn vị */}
         <section className="todo-card p-5">
           <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
