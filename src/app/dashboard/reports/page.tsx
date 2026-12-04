@@ -289,8 +289,8 @@ export default function ReportsPage() {
       </div>
 
       {/* KPI — mỗi ô một nghĩa: Tổng = Cần làm + Đang thực hiện + Hoàn thành; Quá hạn là phần chưa xong đã qua hạn */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
-        <div className="col-span-2 sm:col-span-3 xl:col-span-1">
+      <div className="grid auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 xl:grid-cols-5">
+        <div className="col-span-2 sm:col-span-4 xl:col-span-1 [&>div]:h-full">
           <KpiCard
             label="Tổng số nhiệm vụ"
             value={loading ? "–" : stats.total}
@@ -304,7 +304,7 @@ export default function ReportsPage() {
           value={loading ? "–" : stats.todo}
           icon={CircleDashed}
           tone="todo"
-          hint={stats.total ? `${Math.round((stats.todo / stats.total) * 100)}% · chưa bắt đầu` : "Chưa bắt đầu"}
+          hint={stats.total ? `${Math.round((stats.todo / stats.total) * 100)}% tổng số` : undefined}
         />
         <KpiCard
           label="Đang thực hiện"
@@ -320,13 +320,13 @@ export default function ReportsPage() {
           tone="done"
           hint={stats.total ? `${Math.round((stats.done / stats.total) * 100)}% tổng số` : undefined}
         />
-        <div className="sm:col-span-3 xl:col-span-1">
+        <div className="[&>div]:h-full">
           <KpiCard
             label="Quá hạn"
             value={loading ? "–" : stats.overdue.length}
             icon={AlertTriangle}
             tone="overdue"
-            hint="Đã qua hạn mà chưa hoàn thành"
+            hint="Qua hạn, chưa xong"
           />
         </div>
       </div>
