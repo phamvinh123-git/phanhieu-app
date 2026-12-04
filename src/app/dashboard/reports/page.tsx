@@ -553,14 +553,14 @@ export default function ReportsPage() {
       </section>
 
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
-        {/* Việc đến hạn của từng tháng — viết bằng chữ cho dễ hiểu */}
+        {/* Việc phải hoàn thành trong từng tháng (theo hạn hoàn thành) — viết bằng chữ cho dễ hiểu */}
         <section className="todo-card p-5">
-          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Việc đến hạn của từng tháng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Việc phải hoàn thành trong từng tháng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
               <>Mỗi dòng là một tháng: có bao nhiêu việc <b className="text-ink">phải xong trong tháng đó</b> (theo hạn hoàn thành), đã xong bao nhiêu, còn bao nhiêu.</>,
               <>Thanh màu: <b className="text-done">xanh lá</b> = đã xong, <b className="text-overdue">đỏ</b> = đã quá hạn mà chưa xong, <b className="text-todo">cam</b> = chưa xong nhưng chưa tới hạn.</>,
               <>Việc chưa đặt hạn được đếm riêng ở dòng cuối. Số liệu theo bộ lọc phía trên.</>,
             ]} /></h2>
-          <p className="mb-4 mt-0.5 text-xs text-muted">Tháng nào phải xong bao nhiêu việc, đã xong bao nhiêu</p>
+          <p className="mb-4 mt-0.5 text-xs text-muted">Tính theo hạn hoàn thành: việc có hạn trong tháng nào thì xếp vào tháng đó</p>
           {loading ? (
             <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
           ) : stats.months.length === 0 && stats.noDue === 0 ? (
@@ -574,7 +574,7 @@ export default function ReportsPage() {
                     <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[13px]">
                       <span className="font-semibold text-ink">
                         Tháng {Number(m.slice(5))}/{m.slice(0, 4)}
-                        <span className="ml-1.5 font-normal text-muted">· {v.total} việc đến hạn</span>
+                        <span className="ml-1.5 font-normal text-muted">· {v.total} việc phải xong</span>
                       </span>
                       <span className="tabular-nums text-muted">
                         <span className="font-medium text-done">{v.done} đã xong</span>
