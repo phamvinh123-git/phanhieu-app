@@ -219,7 +219,7 @@ export default function ReportsPage() {
       [code, name, x.total, x.todo, x.inProgress, x.done, x.overdue, x.multi, x.total ? Math.round((x.done / x.total) * 100) : 0];
     const range = fromDate || toDate ? ` (hạn ${fromDate || "…"} → ${toDate || "…"})` : "";
     const lines = [
-      [`Thống kê công việc theo đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`].map(esc).join(","),
+      [`Thống kê công việc của đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`].map(esc).join(","),
       head.map(esc).join(","),
       ...deptTable.list.map((x) => line(x, x.code, x.name).map(esc).join(",")),
       line(deptTable.sum, "", "Tổng (việc liên phòng tính cho từng phòng)").map(esc).join(","),
@@ -398,7 +398,7 @@ export default function ReportsPage() {
           <div className="flex items-center gap-2">
             <Table2 className="h-[18px] w-[18px] text-red-700" />
             <div>
-              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê theo từng phòng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của từng phòng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
                 <><b className="text-ink">Được giao</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
                 <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Được giao.</>,
                 <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
@@ -550,7 +550,7 @@ export default function ReportsPage() {
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         {/* Biểu đồ cột theo tháng */}
         <section className="todo-card p-5">
-          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Nhiệm vụ theo tháng (hạn hoàn thành) <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Nhiệm vụ của tháng (hạn hoàn thành) <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
               <>Mỗi cột là một tháng (ghi tháng/năm), tính theo <b className="text-ink">hạn hoàn thành</b> của việc; việc chưa đặt hạn không có trong biểu đồ.</>,
               <>Chiều cao cột xám = tổng số việc có hạn trong tháng (số ghi trên đầu cột); phần xanh lá = số việc đã hoàn thành. Di chuột lên cột để xem x/y.</>,
               <>Hiển thị tối đa 6 tháng gần nhất có dữ liệu, theo bộ lọc phía trên.</>,
@@ -585,7 +585,7 @@ export default function ReportsPage() {
 
         {/* Theo đơn vị */}
         <section className="todo-card p-5">
-          <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê theo đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+          <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
               <><b className="text-ink">x/y hoàn thành</b>: x việc đã xong trên tổng y việc phòng được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
               <>Thanh màu: xanh lá = đã hoàn thành, xanh dương = đang thực hiện, phần xám còn lại = chưa bắt đầu.</>,
               ownDeptIds
