@@ -200,6 +200,18 @@ if [ ! -f "$TZ_MARK" ] && command -v psql >/dev/null 2>&1; then
     mkdir -p /root/backups/phanhieu && date -u > "$TZ_MARK"
   fi
 fi
+# ---- 4c. Một lần: chuyển việc liên phòng sang trạng thái theo từng phòng ----
+DEPT_MARK=/root/backups/phanhieu/.dept-status-migrated
+if [ ! -f "$DEPT_MARK" ] && command -v psql >/dev/null 2>&1 && [ -f "$APP_DIR/deploy/migrate-dept-status.sql" ]; then
+  echo ">> Chuyển việc liên phòng sang trạng thái theo từng phòng (chỉ chạy một lần)..."
+  if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$APP_DIR/deploy/migrate-dept-status.sql"; then
+    mkdir -p /root/backups/phanhieu && date -u > "$DEPT_MARK"
+    echo ">> Đã chuyển xong."
+  else
+    echo "!! Không chuyển được (dữ liệu giữ nguyên)."
+  fi
+fi
+
 echo ">> Khởi tạo dữ liệu nếu database còn trống..."
 npx tsx src/db/seed.ts
 rm -f credentials.generated.csv
