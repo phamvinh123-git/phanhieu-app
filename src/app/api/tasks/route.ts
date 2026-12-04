@@ -13,9 +13,10 @@ const LEVEL_MODULE: Record<string, ModuleCode> = {
   department: "department_tasks",
 };
 
-/** Gắn danh sách Phòng (id + code + name) cho từng nhiệm vụ cấp Phân Hiệu. */
+/** Gắn danh sách Phòng (id + code + name + trạng thái phần việc của phòng) cho từng nhiệm vụ cấp Phân Hiệu. */
 async function attachDepartments<T extends { id: number; level: string }>(rows: T[]) {
-  if (rows.length === 0) return rows.map((r) => ({ ...r, departments: [] as { id: number; code: string; name: string }[] }));
+  type D = { id: number; code: string; name: string; status: "todo" | "in_progress" | "done" };
+  if (rows.length === 0) return rows.map((r) => ({ ...r, departments: [] as D[] }));
   const ids = rows.map((r) => r.id);
   const links = await db
     .select({
@@ -23,14 +24,15 @@ async function attachDepartments<T extends { id: number; level: string }>(rows: 
       id: departments.id,
       code: departments.code,
       name: departments.name,
+      status: taskDepartments.status,
     })
     .from(taskDepartments)
     .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
     .where(inArray(taskDepartments.taskId, ids));
 
-  const byTask = new Map<number, { id: number; code: string; name: string }[]>();
+  const byTask = new Map<number, D[]>();
   for (const l of links) {
-    byTask.set(l.taskId, [...(byTask.get(l.taskId) ?? []), { id: l.id, code: l.code, name: l.name }]);
+    byTask.set(l.taskId, [...(byTask.get(l.taskId) ?? []), { id: l.id, code: l.code, name: l.name, status: l.status }]);
   }
   return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [] }));
 }

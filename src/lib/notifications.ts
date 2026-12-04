@@ -16,17 +16,20 @@ const REMIND_DAYS = 3; // còn ≤ 3 ngày thì bắt đầu nhắc
 
 type TaskRow = typeof tasks.$inferSelect;
 
-async function taskDepartmentIds(task: TaskRow): Promise<number[]> {
+async function taskDepartmentIds(task: TaskRow, pendingOnly = false): Promise<number[]> {
   if (task.level === "department") return task.departmentId != null ? [task.departmentId] : [];
   const rows = await db
     .select({ departmentId: taskDepartments.departmentId })
     .from(taskDepartments)
-    .where(eq(taskDepartments.taskId, task.id));
+    .where(
+      and(eq(taskDepartments.taskId, task.id), pendingOnly ? ne(taskDepartments.status, "done") : undefined)
+    );
   return rows.map((r) => r.departmentId);
 }
 
-export async function recipientsForTask(task: TaskRow, excludeUserId?: string): Promise<string[]> {
-  const deptIds = await taskDepartmentIds(task);
+/** pendingOnly: chỉ các phòng CHƯA xong phần việc của mình (dùng khi nhắc việc) */
+export async function recipientsForTask(task: TaskRow, excludeUserId?: string, pendingOnly = false): Promise<string[]> {
+  const deptIds = await taskDepartmentIds(task, pendingOnly);
   const ids = new Set<string>();
   if (deptIds.length) {
     const rows = await db
@@ -118,7 +121,8 @@ export async function ensureDueReminders(session: SessionPayload) {
         await db
           .select({ taskId: taskDepartments.taskId })
           .from(taskDepartments)
-          .where(inArray(taskDepartments.departmentId, deptIds))
+          // phòng đã xong phần việc của mình thì không bị nhắc hạn nữa
+          .where(and(inArray(taskDepartments.departmentId, deptIds), ne(taskDepartments.status, "done")))
       ).map((r) => r.taskId)
     : [];
 

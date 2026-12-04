@@ -15,7 +15,7 @@ const DAY = 86400000;
 export const SILENT_DAYS = 7; // quá 7 ngày không cập nhật → "im lặng"
 export const NOT_STARTED_WINDOW = 7; // còn ≤ 7 ngày mà chưa bắt đầu
 
-export type Dept = { id: number; code: string; name: string };
+export type Dept = { id: number; code: string; name: string; status?: "todo" | "in_progress" | "done" };
 
 export type ScopedTask = {
   id: number;
@@ -60,7 +60,7 @@ export async function loadScopedTasks(session: SessionPayload, opts: { meetingId
 
   const [links, lastComments, doneRows] = await Promise.all([
     db
-      .select({ taskId: taskDepartments.taskId, id: departments.id, code: departments.code, name: departments.name })
+      .select({ taskId: taskDepartments.taskId, id: departments.id, code: departments.code, name: departments.name, status: taskDepartments.status })
       .from(taskDepartments)
       .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
       .where(inArray(taskDepartments.taskId, ids))
@@ -78,7 +78,7 @@ export async function loadScopedTasks(session: SessionPayload, opts: { meetingId
   ]);
 
   const deptByTask = new Map<number, Dept[]>();
-  for (const l of links) deptByTask.set(l.taskId, [...(deptByTask.get(l.taskId) ?? []), { id: l.id, code: l.code, name: l.name }]);
+  for (const l of links) deptByTask.set(l.taskId, [...(deptByTask.get(l.taskId) ?? []), { id: l.id, code: l.code, name: l.name, status: l.status }]);
   const commentAt = new Map(lastComments.map((c) => [c.taskId, c.at]));
   const doneAt = new Map(doneRows.map((d) => [d.taskId, d.at]));
   const today = todayVN();
@@ -171,6 +171,7 @@ export async function attention(session: SessionPayload) {
   const perDept = new Map<number, { dept: Dept; overdue: number; open: number }>();
   for (const t of list) {
     for (const d of t.departments) {
+      if (d.status === "done") continue; // phòng đã xong phần việc của mình không tính là dồn việc
       const e = perDept.get(d.id) ?? { dept: d, overdue: 0, open: 0 };
       e.open++;
       if (t.daysLeft != null && t.daysLeft < 0) e.overdue++;

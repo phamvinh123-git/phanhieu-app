@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, CircleAlert } from "lucide-react";
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
+import { viewerStatus } from "@/lib/task-status";
 import { PageHeader, KpiCard, EmptyState, STATUS_META, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
 
 type Level = "branch" | "department";
-type Dept = { id: number; name: string; code: string };
+type Dept = { id: number; name: string; code: string; status?: TaskStatus };
 type Task = {
   id: number;
   title: string;
@@ -33,6 +34,12 @@ const DEPT_COLS: { key: DeptSortKey; label: string }[] = [
   { key: "multi", label: "Liên phòng" },
   { key: "rate", label: "Tỉ lệ HT" },
 ];
+
+/** Trạng thái phần việc của MỘT phòng trong nhiệm vụ (việc liên phòng: mỗi phòng một trạng thái) */
+function deptStatusOf(t: Task, deptId: number): TaskStatus {
+  if (t.level !== "branch") return t.status;
+  return t.departments?.find((d) => d.id === deptId)?.status ?? t.status;
+}
 
 function deptIdsOf(t: Task) {
   return t.level === "department" ? (t.departmentId != null ? [t.departmentId] : []) : (t.departments ?? []).map((d) => d.id);
@@ -103,6 +110,7 @@ function daysLate(t: Task) {
 }
 
 export default function ReportsPage() {
+  const { me } = useMe();
   const [levels, setLevels] = useState<Level[]>([]);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [depts, setDepts] = useState<Dept[]>([]);
@@ -137,7 +145,8 @@ export default function ReportsPage() {
 
   // Lọc theo cấp / trạng thái / thời gian (chưa lọc theo đơn vị) — dùng cho bảng theo phòng
   const filteredAllDepts = useMemo(() => {
-    return (tasks ?? []).filter((t) => {
+    // Trưởng phòng: trạng thái theo PHẦN VIỆC của phòng mình; lãnh đạo/Thư ký: trạng thái chung
+    return (tasks ?? []).map((t) => ({ ...t, status: viewerStatus(t, me?.roles) })).filter((t) => {
       if (levelFilter && t.level !== levelFilter) return false;
       if (statusFilter === "overdue") {
         if (!isOverdue(t)) return false;
@@ -150,7 +159,7 @@ export default function ReportsPage() {
       }
       return true;
     });
-  }, [tasks, levelFilter, statusFilter, fromDate, toDate]);
+  }, [tasks, levelFilter, statusFilter, fromDate, toDate, me]);
 
   const filtered = useMemo(
     () => (deptFilter ? filteredAllDepts.filter((t) => deptIdsOf(t).includes(Number(deptFilter))) : filteredAllDepts),
@@ -158,7 +167,6 @@ export default function ReportsPage() {
   );
 
   // ---- Bảng thống kê theo từng phòng (mọi phòng, kể cả phòng chưa có việc) ----
-  const { me } = useMe();
   // Lãnh đạo / Thư ký / Admin: mọi phòng. Trưởng phòng: chỉ (các) phòng của mình.
   const ownDeptIds = useMemo(() => {
     const roles = me?.roles ?? [];
@@ -175,11 +183,12 @@ export default function ReportsPage() {
       for (const id of ids) {
         const e = rows.get(id);
         if (!e) continue;
+        const ds = deptStatusOf(t, id); // trạng thái phần việc của chính phòng này
         e.total++;
-        if (t.status === "todo") e.todo++;
-        else if (t.status === "in_progress") e.inProgress++;
+        if (ds === "todo") e.todo++;
+        else if (ds === "in_progress") e.inProgress++;
         else e.done++;
-        if (isOverdue(t)) e.overdue++;
+        if (isOverdue({ status: ds, dueDate: t.dueDate })) e.overdue++;
         if (ids.length > 1) e.multi++;
       }
     }
@@ -241,10 +250,11 @@ export default function ReportsPage() {
     for (const t of filtered) {
       for (const id of deptIdsOf(t)) {
         const e = byDept.get(id) ?? { total: 0, done: 0, inProgress: 0, overdue: 0 };
+        const ds = deptStatusOf(t, id);
         e.total++;
-        if (t.status === "done") e.done++;
-        if (t.status === "in_progress") e.inProgress++;
-        if (isOverdue(t)) e.overdue++;
+        if (ds === "done") e.done++;
+        if (ds === "in_progress") e.inProgress++;
+        if (isOverdue({ status: ds, dueDate: t.dueDate })) e.overdue++;
         byDept.set(id, e);
       }
     }

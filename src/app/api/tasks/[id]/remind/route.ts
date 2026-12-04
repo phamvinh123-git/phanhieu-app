@@ -25,8 +25,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const body = await req.json().catch(() => ({}));
   const note = String(body?.message ?? "").trim().slice(0, 300) || "Đề nghị đơn vị khẩn trương triển khai và cập nhật tiến độ.";
-  const to = await recipientsForTask(task, session.userId);
-  if (to.length === 0) return jsonError("Chưa có tài khoản nào thuộc Phòng phụ trách nhiệm vụ này");
+  const to = await recipientsForTask(task, session.userId, true); // chỉ phòng chưa xong phần mình
+  if (to.length === 0) return jsonError("Các phòng phụ trách đã xong phần việc, hoặc chưa có tài khoản nào thuộc phòng");
 
   const today = todayVN();
   const inserted = await db

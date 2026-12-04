@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal } from "lucide-react";
 import { useMe } from "./MeProvider";
+import { deriveStatus, viewerStatus, deptProgress, isWholeBranchViewer } from "@/lib/task-status";
 import { MeetingFiles } from "./MeetingFiles";
 import { ModalShell } from "./ModalShell";
 import { can, type ModuleCode, type RoleCode } from "@/lib/rbac-config";
@@ -12,7 +13,7 @@ import { PageHeader, StatusBadge, STATUS_META, PRIORITY_META, isOverdue, formatD
 
 type Level = "branch" | "department";
 
-type Department = { id: number; name: string; code: string };
+type Department = { id: number; name: string; code: string; status?: "todo" | "in_progress" | "done" };
 
 type Task = {
   id: number;
@@ -28,6 +29,7 @@ type Task = {
   dueDate: string | null;
   meetingId: number | null;
   createdAt: string;
+  overallStatus?: "todo" | "in_progress" | "done"; // trạng thái chung của cả việc (status = trạng thái người xem thấy)
 };
 
 type Meeting = { id: number; title: string; meetingDate: string };
@@ -74,7 +76,13 @@ export function KanbanBoard({
   description?: string;
 }) {
   const { me } = useMe();
-  const [tasks, setTasks] = useState<Task[]>([]);
+  // rawTasks: dữ liệu gốc từ máy chủ (status = trạng thái chung).
+  // tasks: theo góc nhìn người xem — Trưởng phòng thấy trạng thái PHẦN VIỆC của phòng mình.
+  const [rawTasks, setRawTasks] = useState<Task[]>([]);
+  const tasks = useMemo(
+    () => rawTasks.map((t) => ({ ...t, overallStatus: t.status, status: viewerStatus(t, me?.roles) })),
+    [rawTasks, me]
+  );
   const [loading, setLoading] = useState(true);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -137,7 +145,7 @@ export function KanbanBoard({
     setLoading(true);
     fetch(`/api/tasks?level=${level}`)
       .then((r) => r.json())
-      .then((data) => setTasks(data.tasks ?? []))
+      .then((data) => setRawTasks(data.tasks ?? []))
       .finally(() => setLoading(false));
   }, [level]);
 
@@ -253,27 +261,41 @@ export function KanbanBoard({
     setReopening(false);
     setReopenTask(null);
     if (res.ok && data.task) {
-      setTasks((ts) => ts.map((t) => (t.id === data.task.id ? { ...t, status: data.task.status } : t)));
-      announceMove(reopenTask, data.task.status, "Đã mở lại");
+      const next = { ...reopenTask, ...data.task } as Task;
+      setRawTasks((ts) => ts.map((t) => (t.id === next.id ? { ...t, ...data.task } : t)));
+      announceMove(reopenTask, viewerStatus(next, me?.roles), "Đã mở lại");
     } else {
       setError(data.error ?? "Không thể mở lại công việc");
       setTimeout(() => setError(null), 3500);
     }
   }
 
+  /** Đổi trạng thái hiển thị (Trưởng phòng: phần việc của phòng mình; Thư ký/lãnh đạo: cả việc) */
+  function applyStatusLocally(t: Task, status: Task["status"]): Task {
+    if (t.level !== "branch" || !t.departments?.length) return { ...t, status };
+    const whole = isWholeBranchViewer(me?.roles);
+    const mine = new Set((me?.roles ?? []).map((r) => r.departmentId).filter((x): x is number => x != null));
+    const departments = t.departments.map((d) => (whole || mine.has(d.id) ? { ...d, status } : d));
+    return { ...t, departments, status: deriveStatus(departments.map((d) => d.status ?? "todo")) };
+  }
+
   async function updateStatus(taskId: number, status: Task["status"]) {
-    const prev = tasks;
-    setTasks((ts) => ts.map((t) => (t.id === taskId ? { ...t, status } : t)));
+    const prev = rawTasks;
+    setRawTasks((ts) => ts.map((t) => (t.id === taskId ? applyStatusLocally(t, status) : t)));
     const res = await fetch(`/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
-    const moved = prev.find((t) => t.id === taskId);
+    const moved = tasks.find((t) => t.id === taskId);
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (data.task) setRawTasks((ts) => ts.map((t) => (t.id === taskId ? { ...t, ...data.task } : t)));
+    }
     if (res.ok && moved && moved.status !== status) announceMove(moved, status, "Đã chuyển");
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      setTasks(prev);
+      setRawTasks(prev);
       setError(data.error ?? "Không thể cập nhật trạng thái");
       setTimeout(() => setError(null), 3500);
     }
@@ -634,9 +656,14 @@ export function KanbanBoard({
                                   </span>
                                 )}
                                 {overdue && <span className="badge badge-overdue">Quá hạn</span>}
-                                {level === "branch" && (t.departments?.length ?? 0) > 1 && (
-                                  <span className="badge badge-progress">Liên phòng</span>
-                                )}
+                                {(() => {
+                                  const pg = deptProgress(t);
+                                  return pg ? (
+                                    <span className="badge badge-progress" title={(t.departments ?? []).map((d) => `${d.code}: ${d.status === "done" ? "xong" : d.status === "in_progress" ? "đang làm" : "chưa làm"}`).join(" · ")}>
+                                      Liên phòng · {pg.done}/{pg.total} phòng xong
+                                    </span>
+                                  ) : null;
+                                })()}
                               </div>
                             </div>
                           </div>
@@ -960,6 +987,9 @@ function TaskDetailDrawer({
     }
   }
 
+  const { me: viewer } = useMe();
+  const wholeViewer = isWholeBranchViewer(viewer?.roles);
+  const joint = task.level === "branch" && (task.departments?.length ?? 0) > 1;
   const overdue = isOverdue(task);
   const units =
     task.level === "department"
@@ -991,6 +1021,9 @@ function TaskDetailDrawer({
             <div className="mt-2 flex flex-wrap gap-1.5">
               <StatusBadge status={task.status} />
               {overdue && <span className="badge badge-overdue">Quá hạn</span>}
+              {joint && !wholeViewer && task.overallStatus && task.overallStatus !== task.status && (
+                <span className="badge badge-neutral">Cả việc: {STATUS_META[task.overallStatus].label}</span>
+              )}
             </div>
           </div>
           <button onClick={onClose} aria-label="Đóng" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
@@ -1002,7 +1035,9 @@ function TaskDetailDrawer({
           {/* Cập nhật trạng thái — phương án thay cho kéo thả trên thiết bị cảm ứng */}
           {onChangeStatus && (
           <section>
-            <h3 className="mb-2 text-[13px] font-semibold text-muted">Cập nhật trạng thái</h3>
+            <h3 className="mb-2 text-[13px] font-semibold text-muted">
+              {joint ? (wholeViewer ? "Cập nhật trạng thái (áp dụng cho tất cả các phòng)" : "Cập nhật phần việc của phòng bạn") : "Cập nhật trạng thái"}
+            </h3>
             <div className="grid grid-cols-3 gap-2">
               {STATUS_COLUMNS.map((c) => {
                 const active = task.status === c.key;
@@ -1024,6 +1059,25 @@ function TaskDetailDrawer({
               })}
             </div>
           </section>
+          )}
+
+          {joint && (
+            <section>
+              <h3 className="mb-2 text-[13px] font-semibold text-muted">
+                Tiến độ từng phòng · {deptProgress(task)?.done}/{deptProgress(task)?.total} phòng xong
+              </h3>
+              <ul className="divide-y divide-line rounded-lg border border-line">
+                {(task.departments ?? []).map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-ink" title={d.name}>
+                      <b>{d.code}</b> <span className="text-muted">· {d.name}</span>
+                    </span>
+                    <StatusBadge status={d.status ?? "todo"} />
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-xs text-muted">Việc chỉ chuyển sang Hoàn thành khi tất cả các phòng đã xong phần của mình.</p>
+            </section>
           )}
 
           <section>

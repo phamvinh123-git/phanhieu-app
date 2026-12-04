@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ClipboardList, Loader, CalendarClock, CheckCircle2, Plus, Inbox } from "lucide-react";
 import { useMe } from "@/components/MeProvider";
 import { AttentionPanel } from "@/components/AttentionPanel";
+import { viewerStatus } from "@/lib/task-status";
 import { can, DEPARTMENT_KANBAN_ENABLED, type RoleCode } from "@/lib/rbac-config";
 import {
   PageHeader,
@@ -28,7 +29,7 @@ type Task = {
   dueDate: string | null;
   createdAt: string;
   departmentId: number | null;
-  departments?: { id: number; code: string; name: string }[];
+  departments?: { id: number; code: string; name: string; status?: TaskStatus }[];
 };
 type Dept = { id: number; name: string; code: string };
 
@@ -67,7 +68,8 @@ export default function DashboardHome() {
       if (cancelled) return;
       const deptList = results.pop() as Dept[];
       setDepts(deptList);
-      setTasks((results as Task[][]).flat());
+      // Trưởng phòng: trạng thái theo phần việc của phòng mình
+      setTasks((results as Task[][]).flat().map((t) => ({ ...t, status: viewerStatus(t, me?.roles) })));
     });
     return () => {
       cancelled = true;

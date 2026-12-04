@@ -7,6 +7,25 @@ import { hasAction, resolveScope, type ScopeFilter } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
 import { audit } from "@/lib/audit";
 import { notifyAssigned } from "@/lib/notifications";
+import { deriveStatus, STATUS_VN, type TaskStatus } from "@/lib/task-status";
+
+/** Phòng của nhiệm vụ kèm trạng thái phần việc của từng phòng */
+async function taskDeptRows(taskId: number) {
+  return db
+    .select({
+      rowId: taskDepartments.id,
+      id: departments.id,
+      code: departments.code,
+      name: departments.name,
+      status: taskDepartments.status,
+      prevStatus: taskDepartments.prevStatus,
+    })
+    .from(taskDepartments)
+    .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
+    .where(eq(taskDepartments.taskId, taskId));
+}
+const publicDepts = (rows: Awaited<ReturnType<typeof taskDeptRows>>) =>
+  rows.map(({ id, code, name, status }) => ({ id, code, name, status }));
 
 const LEVEL_MODULE: Record<string, ModuleCode> = {
   branch: "branch_tasks",
@@ -45,13 +64,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const children = await db.select().from(tasks).where(eq(tasks.parentTaskId, task.id));
 
-  let taskDepts: { id: number; code: string; name: string }[] = [];
-  if (task.level === "branch") {
-    const deptIds = await getTaskDepartmentIds(task.id);
-    if (deptIds.length) {
-      taskDepts = await db.select().from(departments).where(inArray(departments.id, deptIds));
-    }
-  }
+  const taskDepts = task.level === "branch" ? publicDepts(await taskDeptRows(task.id)) : [];
 
   return NextResponse.json({ task: { ...task, departments: taskDepts }, children });
 }
@@ -70,6 +83,68 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!body) return jsonError("Dữ liệu không hợp lệ");
 
   const updates: Partial<typeof tasks.$inferInsert> = {};
+
+  // ---- Nhiệm vụ cấp Phân hiệu: trạng thái theo TỪNG PHÒNG --------------------------
+  // Trưởng phòng chỉ đổi phần việc của phòng mình; Thư ký (phạm vi toàn Phân hiệu) đổi cho cả việc.
+  // Trạng thái chung = gộp trạng thái các phòng (deriveStatus).
+  let deptStatusNote: string | null = null;
+  if (body.status && task.level === "branch") {
+    const canMoveGeneral =
+      hasAction(session, moduleCode, "update_status") || hasAction(session, moduleCode, "create");
+    if (!canMoveGeneral) return jsonError("Không có quyền cập nhật trạng thái", 403);
+    const statusAction = hasAction(session, moduleCode, "update_status") ? "update_status" : "create";
+    const statusScope = resolveScope(session, moduleCode, statusAction);
+    if (!(await inTaskScope(task, statusScope))) return jsonError("Công việc ngoài phạm vi của bạn", 403);
+
+    const rows = await taskDeptRows(task.id);
+    const mine = statusScope.all ? rows : rows.filter((d) => statusScope.departmentIds.includes(d.id));
+    if (mine.length === 0) return jsonError("Công việc ngoài phạm vi của bạn", 403);
+
+    const now = new Date();
+    const changes: { code: string; from: TaskStatus; to: TaskStatus }[] = [];
+    if (body.status === "reopen") {
+      // Mở lại: mỗi phòng đang "Hoàn thành" quay về trạng thái trước đó của phòng
+      const doneRows = mine.filter((d) => d.status === "done");
+      if (doneRows.length === 0) return jsonError("Phần việc của bạn chưa ở trạng thái Hoàn thành");
+      let fallback: TaskStatus = "todo";
+      if (statusScope.all) {
+        const [last] = await db
+          .select({ fromStatus: taskStatusHistory.fromStatus })
+          .from(taskStatusHistory)
+          .where(and(eq(taskStatusHistory.taskId, task.id), eq(taskStatusHistory.toStatus, "done")))
+          .orderBy(desc(taskStatusHistory.changedAt), desc(taskStatusHistory.id))
+          .limit(1);
+        if (last?.fromStatus && last.fromStatus !== "done") fallback = last.fromStatus;
+      }
+      for (const d of doneRows) {
+        const to: TaskStatus = d.prevStatus && d.prevStatus !== "done" ? d.prevStatus : fallback;
+        changes.push({ code: d.code, from: d.status, to });
+        await db.update(taskDepartments).set({ status: to, prevStatus: d.status, statusUpdatedAt: now }).where(eq(taskDepartments.id, d.rowId));
+      }
+    } else {
+      if (!VALID_STATUS.includes(body.status)) return jsonError("Trạng thái không hợp lệ");
+      for (const d of mine) {
+        if (d.status === body.status) continue;
+        changes.push({ code: d.code, from: d.status, to: body.status });
+        await db.update(taskDepartments).set({ status: body.status, prevStatus: d.status, statusUpdatedAt: now }).where(eq(taskDepartments.id, d.rowId));
+      }
+    }
+
+    const after = await taskDeptRows(task.id);
+    const overall = deriveStatus(after.map((d) => d.status));
+    if (overall !== task.status) {
+      updates.status = overall;
+      await db.insert(taskStatusHistory).values({ taskId: task.id, fromStatus: task.status, toStatus: overall, changedBy: session.userId });
+    }
+    if (changes.length) {
+      const joint = after.length > 1;
+      deptStatusNote =
+        `"${task.title}": ` +
+        changes.map((c) => `${joint ? `${c.code} ` : ""}${STATUS_VN[c.from]} → ${STATUS_VN[c.to]}`).join("; ") +
+        (joint && overall !== task.status ? ` (cả việc: ${STATUS_VN[task.status]} → ${STATUS_VN[overall]})` : "");
+    }
+    delete body.status; // đã xử lý xong, không chạy nhánh trạng thái chung bên dưới
+  }
 
   // ---- Mở lại việc đã hoàn thành: quay về đúng trạng thái trước khi hoàn thành --
   if (body.status === "reopen") {
@@ -135,11 +210,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!same) {
       const all = await db.select().from(departments);
       const code = (id: number) => all.find((d) => d.id === id)?.code ?? String(id);
+      // Giữ nguyên trạng thái phần việc của các phòng vẫn còn; phòng mới thêm bắt đầu từ "Cần làm"
+      const removed = curIds.filter((x) => !nextIds.includes(x));
+      const added = nextIds.filter((x) => !curIds.includes(x));
       await db.transaction(async (tx) => {
-        await tx.delete(taskDepartments).where(eq(taskDepartments.taskId, task.id));
-        await tx.insert(taskDepartments).values(nextIds.map((departmentId) => ({ taskId: task.id, departmentId })));
+        if (removed.length) {
+          await tx
+            .delete(taskDepartments)
+            .where(and(eq(taskDepartments.taskId, task.id), inArray(taskDepartments.departmentId, removed)));
+        }
+        if (added.length) {
+          await tx.insert(taskDepartments).values(added.map((departmentId) => ({ taskId: task.id, departmentId })));
+        }
       });
       deptChange = { from: curIds.map(code), to: nextIds.map(code) };
+      const overall = deriveStatus((await taskDeptRows(task.id)).map((d) => d.status));
+      const current = (updates.status as TaskStatus | undefined) ?? task.status;
+      if (overall !== current) {
+        updates.status = overall;
+        await db.insert(taskStatusHistory).values({ taskId: task.id, fromStatus: task.status, toStatus: overall, changedBy: session.userId });
+      }
     }
   }
 
@@ -150,7 +240,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
     await notifyAssigned([task.id], session); // phòng mới thêm nhận thông báo (phòng cũ không bị báo lại)
     const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId));
-    return NextResponse.json({ task: row });
+    return NextResponse.json({ task: { ...row, departments: publicDepts(await taskDeptRows(task.id)) } });
+  }
+
+  // Chỉ phần việc của phòng thay đổi, trạng thái chung giữ nguyên
+  if (Object.keys(updates).length === 0 && deptStatusNote) {
+    await audit(session, "task.status", deptStatusNote, { entityId: task.id });
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+    return NextResponse.json({ task: { ...row, departments: publicDepts(await taskDeptRows(task.id)) } });
   }
 
   if (Object.keys(updates).length === 0) {
@@ -160,8 +257,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   updates.updatedAt = new Date();
   const [row] = await db.update(tasks).set(updates).where(eq(tasks.id, taskId)).returning();
 
-  const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
-  if (updates.status) {
+  if (deptStatusNote) {
+    await audit(session, "task.status", deptStatusNote, { entityId: task.id, meta: { from: task.status, to: row.status } });
+  } else if (updates.status) {
     await audit(
       session,
       "task.status",
@@ -186,7 +284,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
   }
   if (deptChange) await notifyAssigned([task.id], session);
-  return NextResponse.json({ task: row });
+  const depts = task.level === "branch" ? publicDepts(await taskDeptRows(task.id)) : undefined;
+  return NextResponse.json({ task: depts ? { ...row, departments: depts } : row });
 }
 
 /** Xoá một nhiệm vụ (người có quyền giao việc, ví dụ Thư ký Phân hiệu). */

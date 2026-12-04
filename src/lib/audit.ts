@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = {
   "user.roles": "Đổi phân quyền",
   "user.auto_lock": "Tự khoá do hết hạn quyền",
   "system.reset_work_data": "Xoá dữ liệu công việc",
+  "system.dept_status": "Chuyển trạng thái theo từng phòng",
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 

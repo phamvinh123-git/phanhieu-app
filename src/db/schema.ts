@@ -144,6 +144,11 @@ export const taskDepartments = pgTable("task_departments", {
   departmentId: integer("department_id")
     .references(() => departments.id, { onDelete: "cascade" })
     .notNull(),
+  // Việc liên phòng: mỗi phòng tự đánh dấu phần của mình. Trạng thái chung của
+  // nhiệm vụ (tasks.status) được suy ra: tất cả xong = Hoàn thành, chưa ai bắt đầu = Cần làm.
+  status: taskStatusEnum("status").default("todo").notNull(),
+  prevStatus: taskStatusEnum("prev_status"), // để "Mở lại" về đúng trạng thái trước của phòng
+  statusUpdatedAt: timestamp("status_updated_at"),
 });
 
 export const taskComments = pgTable("task_comments", {
