@@ -248,7 +248,20 @@ export default function ReportsPage() {
         byDept.set(id, e);
       }
     }
+    // Tổng hợp theo tháng giao việc (giờ VN): tháng đó đề ra bao nhiêu việc, đã hoàn thành bao nhiêu
+    const monthKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso)).slice(0, 7);
+    const byMonth = new Map<string, { total: number; done: number }>();
+    for (const t of filtered) {
+      const k = monthKey(t.createdAt);
+      const e = byMonth.get(k) ?? { total: 0, done: 0 };
+      e.total++;
+      if (t.status === "done") e.done++;
+      byMonth.set(k, e);
+    }
+    const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-12);
     return {
+      months,
+      monthMax: Math.max(1, ...months.map(([, v]) => v.total)),
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
@@ -530,6 +543,84 @@ export default function ReportsPage() {
 
           </div>
           
+          </>
+        )}
+      </section>
+
+      {/* Tổng hợp theo tháng: mỗi tháng đề ra bao nhiêu việc, hoàn thành bao nhiêu */}
+      <section className="todo-card mt-5 p-5">
+        <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">
+          Tổng hợp theo tháng{" "}
+          <InfoTip
+            items={[
+              ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+              <><b className="text-ink">Đề ra</b>: số việc được giao trong tháng đó (theo ngày giao việc).</>,
+              <><b className="text-ink">Hoàn thành</b>: trong số việc đề ra của tháng đó, bao nhiêu việc đã xong; phần trăm = Hoàn thành ÷ Đề ra.</>,
+              <>Dòng <b className="text-ink">Tổng hợp chung</b> cộng tất cả các tháng đang hiển thị (tối đa 12 tháng gần nhất), theo bộ lọc phía trên.</>,
+            ]}
+          />
+        </h2>
+        <div className="mb-4 mt-1 flex flex-wrap gap-4 text-xs text-muted">
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#94A3B8]" /> Đề ra</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> Hoàn thành</span>
+        </div>
+        {loading ? (
+          <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
+        ) : stats.months.length === 0 ? (
+          <EmptyState title="Chưa có công việc" />
+        ) : (
+          <>
+            <div
+              className="thin-scrollbar overflow-x-auto"
+              ref={(el) => {
+                // Điện thoại: tự cuộn tới tháng mới nhất (bên phải)
+                if (el) el.scrollLeft = el.scrollWidth;
+              }}
+            >
+              <div className="flex min-w-full">
+                {stats.months.map(([m, v]) => (
+                  <div key={m} className="flex min-w-[112px] flex-1 flex-col">
+                    <div className="flex items-end justify-center gap-1.5 border-b border-line" style={{ height: 210 }}>
+                      {[
+                        { n: v.total, cls: "bg-[#94A3B8]", label: "Đề ra" },
+                        { n: v.done, cls: "bg-done", label: "Hoàn thành" },
+                      ].map((bar) => (
+                        <div key={bar.label} className="flex h-full w-8 flex-col items-center justify-end" title={`${bar.label}: ${bar.n} việc`}>
+                          <span className="mb-1 text-xs font-semibold tabular-nums text-ink">{bar.n}</span>
+                          <div className={`w-full rounded-t ${bar.cls}`} style={{ height: `${(bar.n / stats.monthMax) * 82}%`, minHeight: bar.n ? 3 : 0 }} />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="px-1 pt-2 text-center">
+                      <p className="whitespace-nowrap text-[13px] font-semibold text-ink">
+                        Tháng {Number(m.slice(5))}/{m.slice(0, 4)}
+                      </p>
+                      <p className="whitespace-nowrap text-xs tabular-nums text-muted">
+                        {v.done}/{v.total} việc · <b className={v.done === v.total ? "text-done" : "text-ink"}>{Math.round((v.done / v.total) * 100)}%</b>
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {(() => {
+              const tot = stats.months.reduce((a, [, v]) => ({ total: a.total + v.total, done: a.done + v.done }), { total: 0, done: 0 });
+              const pct = tot.total ? Math.round((tot.done / tot.total) * 100) : 0;
+              return (
+                <div className="mt-4 rounded-lg bg-background px-4 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                    <span className="font-semibold text-ink">Tổng hợp chung</span>
+                    <span className="tabular-nums text-muted">
+                      Đề ra <b className="text-ink">{tot.total}</b> việc · Hoàn thành <b className="text-done">{tot.done}</b> việc ·{" "}
+                      <b className="text-ink">{pct}%</b>
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div className="h-full rounded-full bg-done" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })()}
           </>
         )}
       </section>
