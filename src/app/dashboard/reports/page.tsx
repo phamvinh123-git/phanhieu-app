@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardList, CheckCircle2, Loader, AlertTriangle, X, BarChart3, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2 } from "lucide-react";
+import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, BarChart3, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2 } from "lucide-react";
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
 import { PageHeader, KpiCard, EmptyState, STATUS_META, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
@@ -204,7 +204,7 @@ export default function ReportsPage() {
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
-      notDone: filtered.filter((t) => t.status !== "done").length,
+      todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
       byDept: [...byDept.entries()]
         .map(([id, v]) => ({ id, name: depts.find((d) => d.id === id)?.name ?? "Chưa xác định", ...v }))
@@ -288,23 +288,47 @@ export default function ReportsPage() {
         )}
       </div>
 
-      {/* KPI */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <KpiCard label="Tổng số nhiệm vụ" value={loading ? "–" : stats.total} icon={ClipboardList} tone="brand" />
+      {/* KPI — mỗi ô một nghĩa: Tổng = Cần làm + Đang thực hiện + Hoàn thành; Quá hạn là phần chưa xong đã qua hạn */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
+        <div className="col-span-2 sm:col-span-3 xl:col-span-1">
+          <KpiCard
+            label="Tổng số nhiệm vụ"
+            value={loading ? "–" : stats.total}
+            icon={ClipboardList}
+            tone="brand"
+            hint="Cần làm + Đang thực hiện + Hoàn thành"
+          />
+        </div>
         <KpiCard
-          label="Đã hoàn thành"
+          label="Cần làm"
+          value={loading ? "–" : stats.todo}
+          icon={CircleDashed}
+          tone="todo"
+          hint={stats.total ? `${Math.round((stats.todo / stats.total) * 100)}% · chưa bắt đầu` : "Chưa bắt đầu"}
+        />
+        <KpiCard
+          label="Đang thực hiện"
+          value={loading ? "–" : stats.inProgress}
+          icon={Loader}
+          tone="progress"
+          hint={stats.total ? `${Math.round((stats.inProgress / stats.total) * 100)}% tổng số` : undefined}
+        />
+        <KpiCard
+          label="Hoàn thành"
           value={loading ? "–" : stats.done}
           icon={CheckCircle2}
           tone="done"
           hint={stats.total ? `${Math.round((stats.done / stats.total) * 100)}% tổng số` : undefined}
         />
-        <KpiCard label="Đang thực hiện" value={loading ? "–" : stats.inProgress} icon={Loader} tone="progress" />
-        <KpiCard
-          label="Chưa hoàn thành / Quá hạn"
-          value={loading ? "–" : `${stats.notDone} / ${stats.overdue.length}`}
-          icon={AlertTriangle}
-          tone="overdue"
-        />
+        <div className="sm:col-span-3 xl:col-span-1">
+          <KpiCard
+            label="Quá hạn"
+            value={loading ? "–" : stats.overdue.length}
+            icon={AlertTriangle}
+            tone="overdue"
+            hint="Đã qua hạn mà chưa hoàn thành"
+          />
+        </div>
       </div>
 
       {/* Bảng thống kê theo từng phòng */}
