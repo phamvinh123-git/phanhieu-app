@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, BarChart3, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, Info } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, BarChart3, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, CircleAlert } from "lucide-react";
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
 import { PageHeader, KpiCard, EmptyState, STATUS_META, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
@@ -38,19 +38,62 @@ function deptIdsOf(t: Task) {
   return t.level === "department" ? (t.departmentId != null ? [t.departmentId] : []) : (t.departments ?? []).map((d) => d.id);
 }
 
-/** Khung chú thích "Cách đọc" dưới mỗi bảng/biểu đồ */
-function HowToRead({ items, className = "" }: { items: React.ReactNode[]; className?: string }) {
+/** Dấu chấm than cạnh tiêu đề: di chuột (hoặc chạm trên điện thoại) để xem cách đọc số liệu */
+function InfoTip({ items }: { items: React.ReactNode[] }) {
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = Math.min(360, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left - 8, window.innerWidth - width - 12));
+    setPos({ top: r.bottom + 8, left, width });
+  };
+  const hide = () => setPos(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: Event) => {
+      if (e.type === "pointerdown" && ref.current?.contains(e.target as Node)) return;
+      setPos(null);
+    };
+    document.addEventListener("pointerdown", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pos]);
   return (
-    <div className={`rounded-lg border border-[#E7E9EE] bg-[#F8FAFC] px-3.5 py-2.5 text-xs leading-relaxed text-muted ${className}`}>
-      <p className="mb-1 flex items-center gap-1.5 font-semibold text-ink">
-        <Info className="h-3.5 w-3.5 text-progress" /> Cách đọc
-      </p>
-      <ul className="list-disc space-y-0.5 pl-4">
-        {items.map((it, i) => (
-          <li key={i}>{it}</li>
-        ))}
-      </ul>
-    </div>
+    <span ref={ref} className="inline-flex" onMouseEnter={show} onMouseLeave={hide}>
+      <button
+        type="button"
+        aria-label="Cách đọc số liệu"
+        aria-expanded={!!pos}
+        onClick={() => (pos ? hide() : show())}
+        className={`flex h-5 w-5 items-center justify-center rounded-full transition-colors ${pos ? "text-red-600" : "text-slate-400 hover:text-red-600"}`}
+      >
+        <CircleAlert className="h-[18px] w-[18px]" />
+      </button>
+      {pos && (
+        <span
+          role="tooltip"
+          style={{ position: "fixed", top: pos.top, left: pos.left, width: pos.width }}
+          className="z-[60] block rounded-xl border border-line bg-white p-3.5 text-left text-xs font-normal leading-relaxed text-muted shadow-xl"
+        >
+          <span className="mb-1.5 block font-semibold text-ink">Cách đọc</span>
+          <span className="block space-y-1">
+            {items.map((it, i) => (
+              <span key={i} className="flex gap-1.5">
+                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-slate-400" />
+                <span>{it}</span>
+              </span>
+            ))}
+          </span>
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -355,8 +398,14 @@ export default function ReportsPage() {
           <div className="flex items-center gap-2">
             <Table2 className="h-[18px] w-[18px] text-red-700" />
             <div>
-              <h2 className="text-[17px] font-semibold text-ink">Thống kê theo từng phòng</h2>
-              <p className="text-xs text-muted">{ownDeptIds ? "Phạm vi: chỉ các việc giao cho phòng của bạn" : "Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng)"}</p>
+              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê theo từng phòng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+                <><b className="text-ink">Được giao</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
+                <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Được giao.</>,
+                <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
+                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Tỉ lệ HT</b> = Hoàn thành ÷ Được giao.</>,
+                <>Một việc liên phòng được tính cho <b className="text-ink">mỗi</b> phòng tham gia, nên dòng Tổng ({deptTable.sum.total}) có thể lớn hơn số việc thực tế ({deptTable.distinct}).</>,
+                <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
+              ]} /></h2>
             </div>
           </div>
           <button onClick={exportDeptCsv} disabled={loading} className="btn btn-secondary btn-sm">
@@ -491,29 +540,9 @@ export default function ReportsPage() {
                 </tr>
               </tfoot>
             </table>
-            <HowToRead
-              className="mx-5 my-3"
-              items={[
-                <><b className="text-ink">Được giao</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
-                <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Được giao.</>,
-                <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
-                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Tỉ lệ HT</b> = Hoàn thành ÷ Được giao.</>,
-                <>Một việc liên phòng được tính cho <b className="text-ink">mỗi</b> phòng tham gia, nên dòng Tổng ({deptTable.sum.total}) có thể lớn hơn số việc thực tế ({deptTable.distinct}).</>,
-                <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
-              ]}
-            />
+
           </div>
-          <div className="sm:hidden"><HowToRead
-              className="mx-5 my-3"
-              items={[
-                <><b className="text-ink">Được giao</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
-                <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Được giao.</>,
-                <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
-                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Tỉ lệ HT</b> = Hoàn thành ÷ Được giao.</>,
-                <>Một việc liên phòng được tính cho <b className="text-ink">mỗi</b> phòng tham gia, nên dòng Tổng ({deptTable.sum.total}) có thể lớn hơn số việc thực tế ({deptTable.distinct}).</>,
-                <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
-              ]}
-            /></div>
+          
           </>
         )}
       </section>
@@ -521,7 +550,11 @@ export default function ReportsPage() {
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         {/* Biểu đồ cột theo tháng */}
         <section className="todo-card p-5">
-          <h2 className="text-[17px] font-semibold text-ink">Nhiệm vụ theo tháng (hạn hoàn thành)</h2>
+          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Nhiệm vụ theo tháng (hạn hoàn thành) <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+              <>Mỗi cột là một tháng (ghi tháng/năm), tính theo <b className="text-ink">hạn hoàn thành</b> của việc; việc chưa đặt hạn không có trong biểu đồ.</>,
+              <>Chiều cao cột xám = tổng số việc có hạn trong tháng (số ghi trên đầu cột); phần xanh lá = số việc đã hoàn thành. Di chuột lên cột để xem x/y.</>,
+              <>Hiển thị tối đa 6 tháng gần nhất có dữ liệu, theo bộ lọc phía trên.</>,
+            ]} /></h2>
           <div className="mt-1 mb-4 flex gap-4 text-xs text-muted">
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-slate-200" /> Tổng</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> Hoàn thành</span>
@@ -547,20 +580,18 @@ export default function ReportsPage() {
               ))}
             </div>
           )}
-          <HowToRead
-            className="mt-4"
-            items={[
-              <>Mỗi cột là một tháng (ghi tháng/năm), tính theo <b className="text-ink">hạn hoàn thành</b> của việc; việc chưa đặt hạn không có trong biểu đồ.</>,
-              <>Chiều cao cột xám = tổng số việc có hạn trong tháng (số ghi trên đầu cột); phần xanh lá = số việc đã hoàn thành. Di chuột lên cột để xem x/y.</>,
-              <>Hiển thị tối đa 6 tháng gần nhất có dữ liệu, theo bộ lọc phía trên.</>,
-            ]}
-          />
+
         </section>
 
         {/* Theo đơn vị */}
         <section className="todo-card p-5">
-          <h2 className="text-[17px] font-semibold text-ink">Thống kê theo đơn vị</h2>
-          <p className="mb-4 mt-0.5 text-xs text-muted">{ownDeptIds ? "Phạm vi: chỉ các việc giao cho phòng của bạn" : "Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng)"}</p>
+          <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê theo đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+              <><b className="text-ink">x/y hoàn thành</b>: x việc đã xong trên tổng y việc phòng được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
+              <>Thanh màu: xanh lá = đã hoàn thành, xanh dương = đang thực hiện, phần xám còn lại = chưa bắt đầu.</>,
+              ownDeptIds
+                ? <>Tài khoản Trưởng phòng chỉ thấy phòng của mình; số liệu các phòng khác xem ở tài khoản lãnh đạo.</>
+                : <>Việc liên phòng được tính cho mỗi phòng tham gia, nên một việc có thể xuất hiện ở nhiều phòng.</>,
+            ]} /></h2>
           {loading ? (
             <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
           ) : stats.byDept.length === 0 ? (
@@ -592,16 +623,7 @@ export default function ReportsPage() {
               </li>
             </ul>
           )}
-          <HowToRead
-            className="mt-4"
-            items={[
-              <><b className="text-ink">x/y hoàn thành</b>: x việc đã xong trên tổng y việc phòng được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
-              <>Thanh màu: xanh lá = đã hoàn thành, xanh dương = đang thực hiện, phần xám còn lại = chưa bắt đầu.</>,
-              ownDeptIds
-                ? <>Tài khoản Trưởng phòng chỉ thấy phòng của mình; số liệu các phòng khác xem ở tài khoản lãnh đạo.</>
-                : <>Việc liên phòng được tính cho mỗi phòng tham gia, nên một việc có thể xuất hiện ở nhiều phòng.</>,
-            ]}
-          />
+
         </section>
       </div>
 
@@ -609,10 +631,9 @@ export default function ReportsPage() {
       <section className="todo-card mt-5 overflow-hidden">
         <div className="flex items-center gap-2 px-5 py-4">
           <AlertTriangle className="h-[18px] w-[18px] text-overdue" />
-          <h2 className="text-[17px] font-semibold text-ink">Công việc quá hạn</h2>
+          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Công việc quá hạn <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,<>Việc đã qua hạn mà chưa hoàn thành, xếp theo số ngày quá hạn (nhiều nhất trước).</>]} /></h2>
           {!loading && <span className="badge badge-overdue tabular-nums">{stats.overdue.length}</span>}
         </div>
-        <p className="-mt-2 px-5 pb-3 text-xs text-muted">Việc đã qua hạn mà chưa hoàn thành, xếp theo số ngày quá hạn (nhiều nhất trước).</p>
         {loading ? (
           <div className="mx-5 mb-5 h-24 animate-pulse rounded-lg bg-slate-100" />
         ) : stats.overdue.length === 0 ? (
