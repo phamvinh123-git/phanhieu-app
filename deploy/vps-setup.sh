@@ -212,6 +212,18 @@ if [ ! -f "$DEPT_MARK" ] && command -v psql >/dev/null 2>&1 && [ -f "$APP_DIR/de
   fi
 fi
 
+# ---- 4d. Một lần: sửa phần việc của phòng chưa tự cập nhật về "Cần làm" ----
+DEPT_MARK2=/root/backups/phanhieu/.dept-status-fix2
+if [ -f "$DEPT_MARK" ] && [ ! -f "$DEPT_MARK2" ] && command -v psql >/dev/null 2>&1 && [ -f "$APP_DIR/deploy/fix-dept-status-2.sql" ]; then
+  echo ">> Sửa trạng thái phần việc của các phòng chưa tự cập nhật (chỉ chạy một lần)..."
+  if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$APP_DIR/deploy/fix-dept-status-2.sql"; then
+    date -u > "$DEPT_MARK2"
+    psql "$DATABASE_URL" -Atc "select summary from audit_logs where action='system.dept_status' order by id desc limit 1" 2>/dev/null | sed 's/^/>> /'
+  else
+    echo "!! Không sửa được (dữ liệu giữ nguyên)."
+  fi
+fi
+
 echo ">> Khởi tạo dữ liệu nếu database còn trống..."
 npx tsx src/db/seed.ts
 rm -f credentials.generated.csv
