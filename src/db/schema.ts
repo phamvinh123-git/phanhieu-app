@@ -8,6 +8,7 @@ import {
   timestamp,
   integer,
   uuid,
+  date,
   index,
   uniqueIndex,
   jsonb,
@@ -221,6 +222,30 @@ export const notifications = pgTable(
     uniqueIndex("notifications_user_dedupe_idx").on(t.userId, t.dedupeKey),
     index("notifications_user_created_idx").on(t.userId, t.createdAt),
   ]
+);
+
+// ---------------------------------------------------------------------------
+// Lịch làm việc Ban Giám đốc — mỗi thành viên BGĐ tự nhập lịch của mình,
+// cả Ban (và Quản trị) xem chung để tránh chồng chéo.
+// ---------------------------------------------------------------------------
+
+export const workSchedules = pgTable(
+  "work_schedules",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    day: date("day", { mode: "string" }).notNull(), // yyyy-mm-dd
+    startTime: varchar("start_time", { length: 5 }).notNull(), // HH:MM
+    endTime: varchar("end_time", { length: 5 }).notNull(),
+    title: text("title").notNull(),
+    location: text("location"),
+    note: text("note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [index("work_schedules_day_idx").on(t.day, t.userId)]
 );
 
 // ---------------------------------------------------------------------------

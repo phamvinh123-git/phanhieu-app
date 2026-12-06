@@ -45,6 +45,7 @@ export const MODULE_CODES = [
   "branch_tasks", // Nhiệm vụ cấp Phân Hiệu
   "department_tasks", // Nhiệm vụ cấp Phòng
   "reports", // Báo cáo & thống kê
+  "schedule", // Lịch làm việc Ban Giám đốc
 ] as const;
 
 export type ModuleCode = (typeof MODULE_CODES)[number];
@@ -57,6 +58,7 @@ export const MODULE_LABELS: Record<ModuleCode, string> = {
   branch_tasks: "Nhiệm vụ cấp Phân Hiệu",
   department_tasks: "Nhiệm vụ cấp Phòng",
   reports: "Báo cáo & thống kê",
+  schedule: "Lịch làm việc Ban Giám đốc",
 };
 
 /**
@@ -71,6 +73,7 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     branch_tasks: ["view"],
     department_tasks: ["view"],
     reports: ["view"],
+    schedule: ["view"],
   },
   bgd: {
     users: [],
@@ -78,6 +81,7 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     branch_tasks: ["view", "comment"],
     department_tasks: ["view"],
     reports: ["view"],
+    schedule: ["view", "create"],
   },
   tkph: {
     users: [],
@@ -85,6 +89,7 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     branch_tasks: ["create", "view", "assign", "comment"],
     department_tasks: ["view"],
     reports: ["view"],
+    schedule: [],
   },
   // Theo dõi: xem công việc, tiến độ, biên bản, báo cáo của TẤT CẢ các phòng — chỉ xem,
   // không đổi trạng thái, không giao/sửa việc, không nhắc, không bình luận.
@@ -94,6 +99,7 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     branch_tasks: ["view"],
     department_tasks: ["view"],
     reports: ["view"],
+    schedule: [],
   },
   truong_phong: {
     users: [],
@@ -102,6 +108,7 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     branch_tasks: ["view", "update_status", "comment"],
     department_tasks: ["create", "view", "assign", "update_status", "comment"],
     reports: ["view"],
+    schedule: [],
   },
 };
 
@@ -129,6 +136,7 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo tổng thể", icon: "BarChart3", module: "reports" },
+    { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
     { href: "/dashboard/admin/users", label: "Quản lý người dùng", icon: "Users", module: "users" },
     { href: "/dashboard/admin/audit", label: "Lịch sử truy vết", icon: "History", module: "users" },
   ],
@@ -137,6 +145,7 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
+    { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
   ],
   tkph: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },

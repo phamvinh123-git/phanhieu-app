@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { departments } from "@/db/schema";
 import { ROLE_NAV_ITEMS, roleLabel, type NavItem } from "@/lib/rbac-config";
 import { inArray } from "drizzle-orm";
+import { SCHEDULE_VIEWER_DEPT_CODE } from "@/lib/schedule";
 
 export async function GET() {
   const session = await getSession();
@@ -27,6 +28,11 @@ export async function GET() {
     for (const item of ROLE_NAV_ITEMS[r.role] ?? []) {
       navMap.set(item.href, item);
     }
+  }
+
+  // Trưởng phòng TCHCQT được xem Lịch làm việc Ban Giám đốc
+  if (roles.some((r) => r.role === "truong_phong" && r.departmentCode === SCHEDULE_VIEWER_DEPT_CODE)) {
+    navMap.set("/dashboard/schedule", { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" });
   }
 
   return NextResponse.json({

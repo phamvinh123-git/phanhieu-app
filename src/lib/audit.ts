@@ -21,6 +21,9 @@ export const AUDIT_ACTIONS = {
   "meeting.file_upload": "Tải lên biên bản gốc",
   "meeting.file_delete": "Xoá file biên bản",
   "meeting.file_view": "Xem / tải biên bản gốc",
+  "schedule.create": "Thêm lịch làm việc",
+  "schedule.update": "Sửa lịch làm việc",
+  "schedule.delete": "Xoá lịch làm việc",
   "user.create": "Tạo tài khoản",
   "user.lock": "Tạm khoá tài khoản",
   "user.unlock": "Mở khoá tài khoản",
@@ -35,6 +38,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   auth: "Đăng nhập",
   task: "Công việc",
   meeting: "Biên bản họp",
+  schedule: "Lịch làm việc",
   user: "Tài khoản",
   system: "Hệ thống",
 };

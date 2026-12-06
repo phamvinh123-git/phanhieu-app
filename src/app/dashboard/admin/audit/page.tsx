@@ -16,6 +16,7 @@ import {
   UserCog,
   Server,
   RotateCcw,
+  CalendarDays,
 } from "lucide-react";
 import { useMe } from "@/components/MeProvider";
 import { PageHeader, EmptyState } from "@/components/ui";
@@ -47,6 +48,7 @@ const ENTITY_META: Record<string, { label: string; icon: React.ComponentType<{ c
   task: { label: "Công việc", icon: ClipboardList, cls: "bg-amber-50 text-amber-800 ring-amber-200" },
   meeting: { label: "Biên bản họp", icon: FileText, cls: "bg-violet-50 text-violet-700 ring-violet-200" },
   user: { label: "Tài khoản", icon: UserCog, cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  schedule: { label: "Lịch làm việc", icon: CalendarDays, cls: "bg-rose-50 text-rose-700 ring-rose-200" },
   system: { label: "Hệ thống", icon: Server, cls: "bg-slate-100 text-slate-700 ring-slate-200" },
 };
 const DANGER = new Set(["meeting.delete", "task.delete", "auth.login_failed", "user.lock", "user.auto_lock", "system.reset_work_data", "meeting.file_delete"]);

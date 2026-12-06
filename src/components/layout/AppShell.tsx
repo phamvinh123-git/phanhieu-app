@@ -37,6 +37,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   KanbanSquare,
   Newspaper,
   History,
+  CalendarDays,
 };
 
 const HOME = { href: "/dashboard", label: "Tổng quan", icon: "LayoutDashboard" };
