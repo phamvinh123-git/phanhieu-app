@@ -23,7 +23,8 @@ import { relations } from "drizzle-orm";
 // user_roles (ví dụ vừa là Trưởng phòng A, vừa hỗ trợ như Trưởng phòng B).
 export const roleCodeEnum = pgEnum("role_code", [
   "admin", // Quản trị hệ thống
-  "bgd", // Ban Giám Đốc
+  "bgd", // Giám đốc
+  "pgd", // Phó Giám đốc
   "tkph", // Thư ký Phân Hiệu
   "theo_doi", // Theo dõi: xem công việc & tiến độ của mọi phòng, chỉ xem
   "truong_phong", // Trưởng phòng

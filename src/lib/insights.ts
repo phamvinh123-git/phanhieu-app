@@ -37,7 +37,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 /** Người xem có phạm vi toàn Phân hiệu (BGĐ, Thư ký, Quản trị)? */
 /** Người được bấm "Nhắc": Quản trị, Ban Giám đốc, Thư ký (vai trò Theo dõi chỉ xem thì không) */
 export function isLeader(session: SessionPayload) {
-  return session.roles.some((r) => r.role === "admin" || r.role === "bgd" || r.role === "tkph");
+  return session.roles.some((r) => ["admin", "bgd", "pgd", "tkph"].includes(r.role));
 }
 
 export async function loadScopedTasks(session: SessionPayload, opts: { meetingId?: number } = {}): Promise<ScopedTask[]> {

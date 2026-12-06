@@ -10,13 +10,14 @@
  * không còn ai nộp việc lên để chờ duyệt.
  */
 
-export const ROLE_CODES = ["admin", "bgd", "tkph", "theo_doi", "truong_phong"] as const;
+export const ROLE_CODES = ["admin", "bgd", "pgd", "tkph", "theo_doi", "truong_phong"] as const;
 
 export type RoleCode = (typeof ROLE_CODES)[number];
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
   admin: "Quản trị hệ thống",
-  bgd: "Ban Giám Đốc",
+  bgd: "Giám đốc",
+  pgd: "Phó Giám đốc",
   tkph: "Thư ký Phân Hiệu",
   theo_doi: "Theo dõi (chỉ xem)",
   truong_phong: "Trưởng phòng",
@@ -26,6 +27,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
 export function roleLabel(role: RoleCode, acting?: boolean | null): string {
   if (!acting) return ROLE_LABELS[role];
   if (role === "bgd") return "Quyền Giám đốc";
+  if (role === "pgd") return "Quyền Phó Giám đốc";
   if (role === "theo_doi") return "Theo dõi (chỉ xem, có thời hạn)";
   return `Quyền ${ROLE_LABELS[role]}`;
 }
@@ -34,6 +36,7 @@ export function roleLabel(role: RoleCode, acting?: boolean | null): string {
 export const ROLE_SCOPE: Record<RoleCode, "none" | "department"> = {
   admin: "none",
   bgd: "none",
+  pgd: "none",
   tkph: "none",
   theo_doi: "none",
   truong_phong: "department",
@@ -76,6 +79,15 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     schedule: ["view"],
   },
   bgd: {
+    users: [],
+    meetings: ["view", "comment"],
+    branch_tasks: ["view", "comment"],
+    department_tasks: ["view"],
+    reports: ["view"],
+    schedule: ["view", "create"],
+  },
+  // Phó Giám đốc: như Giám đốc về công việc/biên bản/báo cáo; Lịch làm việc chỉ thấy lịch các Phó Giám đốc
+  pgd: {
     users: [],
     meetings: ["view", "comment"],
     branch_tasks: ["view", "comment"],
@@ -141,6 +153,13 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
     { href: "/dashboard/admin/audit", label: "Lịch sử truy vết", icon: "History", module: "users" },
   ],
   bgd: [
+    { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
+    { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
+    { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
+    { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
+  ],
+  pgd: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },

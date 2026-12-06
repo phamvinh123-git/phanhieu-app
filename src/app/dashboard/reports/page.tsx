@@ -170,7 +170,7 @@ export default function ReportsPage() {
   // Lãnh đạo / Thư ký / Admin: mọi phòng. Trưởng phòng: chỉ (các) phòng của mình.
   const ownDeptIds = useMemo(() => {
     const roles = me?.roles ?? [];
-    if (roles.some((r) => ["admin", "bgd", "tkph", "theo_doi"].includes(r.role))) return null;
+    if (roles.some((r) => ["admin", "bgd", "pgd", "tkph", "theo_doi"].includes(r.role))) return null;
     return new Set(roles.map((r) => r.departmentId).filter((x): x is number => x != null));
   }, [me]);
   const [sortKey, setSortKey] = useState<DeptSortKey>("total");

@@ -7,7 +7,7 @@ import { useMe } from "@/components/MeProvider";
 import { ModalShell } from "@/components/ModalShell";
 import { PageHeader, EmptyState } from "@/components/ui";
 
-type Member = { id: string; fullName: string };
+type Member = { id: string; fullName: string; position?: string };
 type Item = {
   id: number;
   userId: string;
@@ -19,7 +19,7 @@ type Item = {
   location: string | null;
   note: string | null;
 };
-type Resp = { members: Member[]; items: Item[]; canEdit: boolean; me: string };
+type Resp = { members: Member[]; items: Item[]; canEdit: boolean; me: string; deputiesOnly?: boolean };
 
 const WEEKDAYS = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"];
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
@@ -42,7 +42,7 @@ type Draft = { id?: number; day: string; startTime: string; endTime: string; tit
 export default function SchedulePage() {
   const { me } = useMe();
   const allowed = me?.roles.some(
-    (r) => r.role === "bgd" || r.role === "admin" || (r.role === "truong_phong" && r.departmentCode === "TCHCQT")
+    (r) => r.role === "bgd" || r.role === "pgd" || r.role === "admin" || (r.role === "truong_phong" && r.departmentCode === "TCHCQT")
   );
   const [week, setWeek] = useState(() => mondayOf(todayVN()));
   const [data, setData] = useState<Resp | null>(null);
@@ -126,7 +126,11 @@ export default function SchedulePage() {
     <div>
       <PageHeader
         title="Lịch làm việc Ban Giám đốc"
-        description="Lịch công khai giữa Giám đốc và các Phó Giám đốc để tránh chồng chéo công việc"
+        description={
+          data?.deputiesOnly
+            ? "Lịch của các Phó Giám đốc — để tránh chồng chéo công việc"
+            : "Lịch công khai giữa Giám đốc và các Phó Giám đốc để tránh chồng chéo công việc"
+        }
         actions={
           <>
             <button onClick={() => window.print()} className="btn btn-secondary print:hidden">
@@ -186,6 +190,7 @@ export default function SchedulePage() {
                     <th key={m.id} className="border-b border-l border-line px-3 py-2.5 font-semibold text-ink">
                       {m.fullName}
                       {m.id === data?.me && <span className="ml-1 font-normal text-muted">(bạn)</span>}
+                      {m.position && <span className="block text-xs font-normal text-muted">{m.position}</span>}
                     </th>
                   ))}
                 </tr>

@@ -14,7 +14,7 @@ export type ScopeFilter = {
   departmentIds: number[];
 };
 
-const GLOBAL_ROLES: RoleCode[] = ["admin", "bgd", "tkph", "theo_doi"];
+const GLOBAL_ROLES: RoleCode[] = ["admin", "bgd", "pgd", "tkph", "theo_doi"];
 
 export function hasAction(
   session: SessionPayload | null,

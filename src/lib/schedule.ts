@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, userRoles, users, workSchedules } from "@/db/schema";
 import { roleIsActive } from "./role-expiry";
@@ -11,26 +11,48 @@ export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const SCHEDULE_VIEWER_DEPT_CODE = "TCHCQT";
 
 /**
- * Xem lịch: Ban Giám đốc, Quản trị, và Trưởng phòng TCHCQT (theo chức vụ, không theo tên người).
- * Nhập/sửa lịch của chính mình: Ban Giám đốc.
+ * Xem lịch: Giám đốc, Phó Giám đốc, Quản trị, và Trưởng phòng TCHCQT (theo chức vụ, không theo tên người).
+ * Nhập/sửa lịch của chính mình: Giám đốc, Phó Giám đốc.
  */
 export async function canViewSchedule(s: SessionPayload) {
-  if (s.roles.some((r) => r.role === "bgd" || r.role === "admin")) return true;
+  if (s.roles.some((r) => r.role === "bgd" || r.role === "pgd" || r.role === "admin")) return true;
   const tpDepts = s.roles.filter((r) => r.role === "truong_phong" && r.departmentId != null).map((r) => r.departmentId!);
   if (!tpDepts.length) return false;
   const [d] = await db.select({ id: departments.id }).from(departments).where(eq(departments.code, SCHEDULE_VIEWER_DEPT_CODE));
   return !!d && tpDepts.includes(d.id);
 }
-export const canEditSchedule = (s: SessionPayload) => s.roles.some((r) => r.role === "bgd");
+export const canEditSchedule = (s: SessionPayload) => s.roles.some((r) => r.role === "bgd" || r.role === "pgd");
 
-/** Thành viên Ban Giám đốc đang hoạt động (cột của bảng lịch) */
-export async function scheduleMembers() {
+/**
+ * Người chỉ có vai trò Phó Giám đốc (không là Giám đốc/Quản trị/Trưởng phòng TCHCQT) chỉ thấy lịch
+ * của các Phó Giám đốc — không thấy lịch của Giám đốc.
+ */
+export async function onlyDeputyView(s: SessionPayload) {
+  if (!s.roles.some((r) => r.role === "pgd")) return false;
+  if (s.roles.some((r) => r.role === "bgd" || r.role === "admin")) return false;
+  const tpDepts = s.roles.filter((r) => r.role === "truong_phong" && r.departmentId != null).map((r) => r.departmentId!);
+  if (tpDepts.length) {
+    const [d] = await db.select({ id: departments.id }).from(departments).where(eq(departments.code, SCHEDULE_VIEWER_DEPT_CODE));
+    if (d && tpDepts.includes(d.id)) return false;
+  }
+  return true;
+}
+
+/** Thành viên Ban Giám đốc đang hoạt động (cột của bảng lịch): Giám đốc trước, rồi các Phó Giám đốc */
+export async function scheduleMembers(deputiesOnly = false) {
   const rows = await db
-    .selectDistinct({ id: users.id, fullName: users.fullName })
+    .select({ id: users.id, fullName: users.fullName, role: userRoles.role })
     .from(userRoles)
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(eq(userRoles.role, "bgd"), eq(users.isActive, true), roleIsActive()));
-  return rows.sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
+    .where(and(inArray(userRoles.role, deputiesOnly ? ["pgd"] : ["bgd", "pgd"]), eq(users.isActive, true), roleIsActive()));
+  const byId = new Map<string, { id: string; fullName: string; position: "Giám đốc" | "Phó Giám đốc" }>();
+  for (const r of rows) {
+    const cur = byId.get(r.id);
+    if (!cur || r.role === "bgd") byId.set(r.id, { id: r.id, fullName: r.fullName, position: r.role === "bgd" ? "Giám đốc" : "Phó Giám đốc" });
+  }
+  return [...byId.values()].sort(
+    (a, b) => (a.position === b.position ? a.fullName.localeCompare(b.fullName, "vi") : a.position === "Giám đốc" ? -1 : 1)
+  );
 }
 
 export async function scheduleBetween(from: string, to: string) {

@@ -11,6 +11,7 @@ import {
   parseScheduleBody,
   scheduleBetween,
   scheduleMembers,
+  onlyDeputyView,
   vnDay,
 } from "@/lib/schedule";
 
@@ -22,8 +23,12 @@ export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from") ?? "";
   const to = req.nextUrl.searchParams.get("to") ?? "";
   if (!DAY_RE.test(from) || !DAY_RE.test(to)) return jsonError("Thiếu khoảng ngày");
-  const [members, items] = await Promise.all([scheduleMembers(), scheduleBetween(from, to)]);
-  return NextResponse.json({ members, items, canEdit: canEditSchedule(session), me: session.userId });
+  const deputiesOnly = await onlyDeputyView(session);
+  const [members, all] = await Promise.all([scheduleMembers(deputiesOnly), scheduleBetween(from, to)]);
+  // Phó Giám đốc chỉ thấy lịch các Phó Giám đốc (lịch của mình luôn thấy)
+  const allowedIds = new Set(members.map((m) => m.id));
+  const items = deputiesOnly ? all.filter((x) => x.userId === session.userId || allowedIds.has(x.userId)) : all;
+  return NextResponse.json({ members, items, canEdit: canEditSchedule(session), me: session.userId, deputiesOnly });
 }
 
 /** Thêm lịch của chính mình */

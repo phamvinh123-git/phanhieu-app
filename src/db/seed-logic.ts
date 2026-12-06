@@ -142,7 +142,7 @@ export async function runSeed(defaultPassword?: string | null): Promise<SeedResu
   const roleRows: { userId: string; role: RoleCode; departmentId: number | null }[] = [
     { userId: admin.id, role: "admin", departmentId: null },
     { userId: tung.id, role: "bgd", departmentId: null },
-    { userId: thuc.id, role: "bgd", departmentId: null },
+    { userId: thuc.id, role: "pgd", departmentId: null },
     { userId: linh.id, role: "tkph", departmentId: null },
     { userId: minh.id, role: "tkph", departmentId: null },
     { userId: ngoc.id, role: "truong_phong", departmentId: dept.TCHCQT.id },
