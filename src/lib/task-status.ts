@@ -15,7 +15,7 @@ type ViewerRole = { role: string; departmentId: number | null };
 
 /** Người xem có phạm vi toàn Phân hiệu (Admin, Ban Giám đốc, Thư ký) */
 export function isWholeBranchViewer(roles: ViewerRole[] | undefined) {
-  return (roles ?? []).some((r) => r.role === "admin" || r.role === "bgd" || r.role === "tkph");
+  return (roles ?? []).some((r) => ["admin", "bgd", "tkph", "theo_doi"].includes(r.role));
 }
 
 /**

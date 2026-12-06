@@ -24,6 +24,7 @@ export const roleCodeEnum = pgEnum("role_code", [
   "admin", // Quản trị hệ thống
   "bgd", // Ban Giám Đốc
   "tkph", // Thư ký Phân Hiệu
+  "theo_doi", // Theo dõi: xem công việc & tiến độ của mọi phòng, chỉ xem
   "truong_phong", // Trưởng phòng
 ]);
 

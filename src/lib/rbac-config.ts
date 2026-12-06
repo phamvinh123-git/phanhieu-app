@@ -10,7 +10,7 @@
  * không còn ai nộp việc lên để chờ duyệt.
  */
 
-export const ROLE_CODES = ["admin", "bgd", "tkph", "truong_phong"] as const;
+export const ROLE_CODES = ["admin", "bgd", "tkph", "theo_doi", "truong_phong"] as const;
 
 export type RoleCode = (typeof ROLE_CODES)[number];
 
@@ -18,6 +18,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   admin: "Quản trị hệ thống",
   bgd: "Ban Giám Đốc",
   tkph: "Thư ký Phân Hiệu",
+  theo_doi: "Theo dõi (chỉ xem)",
   truong_phong: "Trưởng phòng",
 };
 
@@ -25,6 +26,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
 export function roleLabel(role: RoleCode, acting?: boolean | null): string {
   if (!acting) return ROLE_LABELS[role];
   if (role === "bgd") return "Quyền Giám đốc";
+  if (role === "theo_doi") return "Theo dõi (chỉ xem, có thời hạn)";
   return `Quyền ${ROLE_LABELS[role]}`;
 }
 
@@ -33,6 +35,7 @@ export const ROLE_SCOPE: Record<RoleCode, "none" | "department"> = {
   admin: "none",
   bgd: "none",
   tkph: "none",
+  theo_doi: "none",
   truong_phong: "department",
 };
 
@@ -83,6 +86,15 @@ export const PERMISSION_MATRIX: Record<RoleCode, Record<ModuleCode, Action[]>> =
     department_tasks: ["view"],
     reports: ["view"],
   },
+  // Theo dõi: xem công việc, tiến độ, biên bản, báo cáo của TẤT CẢ các phòng — chỉ xem,
+  // không đổi trạng thái, không giao/sửa việc, không nhắc, không bình luận.
+  theo_doi: {
+    users: [],
+    meetings: ["view"],
+    branch_tasks: ["view"],
+    department_tasks: ["view"],
+    reports: ["view"],
+  },
   truong_phong: {
     users: [],
     // Chỉ xem biên bản (và file gốc) của các cuộc họp có giao việc cho Phòng mình
@@ -130,6 +142,12 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/branch-tasks", label: "Phân bổ cấp Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
+  ],
+  theo_doi: [
+    { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
+    { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
   ],
   truong_phong: [

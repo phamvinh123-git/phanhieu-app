@@ -988,6 +988,7 @@ function TaskDetailDrawer({
   }
 
   const { me: viewer } = useMe();
+  const viewOnly = (viewer?.roles ?? []).length > 0 && (viewer?.roles ?? []).every((r) => r.role === "theo_doi");
   const wholeViewer = isWholeBranchViewer(viewer?.roles);
   const joint = task.level === "branch" && (task.departments?.length ?? 0) > 1;
   const overdue = isOverdue(task);
@@ -1147,6 +1148,9 @@ function TaskDetailDrawer({
           </section>
         </div>
 
+        {viewOnly ? (
+          <p className="border-t border-line px-5 py-3 text-center text-xs text-muted">Tài khoản chỉ xem — không gửi bình luận.</p>
+        ) : (
         <form onSubmit={submitComment} className="flex gap-2 border-t border-line px-5 py-3">
           <label htmlFor="td-comment" className="sr-only">Bình luận</label>
           <input
@@ -1161,6 +1165,7 @@ function TaskDetailDrawer({
             <span className="hidden sm:inline">Gửi</span>
           </button>
         </form>
+        )}
       </motion.aside>
     </>
   );

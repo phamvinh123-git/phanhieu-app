@@ -60,6 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const check = await loadTaskAndCheckView(Number(id), session);
   if (check.error) return check.error;
   if (!isSession(session)) return session;
+  if (session.roles.every((r) => r.role === "theo_doi")) return jsonError("Tài khoản chỉ xem, không gửi bình luận được", 403);
 
   const body = await req.json().catch(() => null);
   if (!body?.content?.toString().trim()) return jsonError("Nội dung trống");
