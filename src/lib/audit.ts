@@ -14,6 +14,8 @@ export const AUDIT_ACTIONS = {
   "task.delete": "Xoá công việc",
   "task.comment": "Bình luận",
   "task.remind": "Nhắc nhiệm vụ",
+  "task.approve": "Duyệt hoàn thành",
+  "task.reject": "Không duyệt — trả lại",
   "task.evidence_add": "Nộp minh chứng",
   "task.evidence_delete": "Xoá minh chứng",
   "task.evidence_view": "Xem / tải minh chứng",

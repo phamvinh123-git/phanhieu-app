@@ -35,3 +35,6 @@ export async function viewerDeptInTask(task: typeof tasks.$inferSelect, deptIdsO
   const rows = await db.select({ d: taskDepartments.departmentId }).from(taskDepartments).where(eq(taskDepartments.taskId, task.id));
   return rows.map((r) => r.d).find((d) => deptIdsOfUser.includes(d)) ?? null;
 }
+
+/** Chỉ Giám đốc xét duyệt việc đã hoàn thành (dựa trên minh chứng). */
+export const canReviewTasks = (roles: { role: string }[]) => roles.some((r) => r.role === "bgd");

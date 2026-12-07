@@ -131,6 +131,9 @@ export const tasks = pgTable("tasks", {
 
   createdBy: uuid("created_by").references(() => users.id),
   dueDate: timestamp("due_date"),
+  // Giám đốc xét duyệt việc đã Hoàn thành (dựa trên minh chứng). Bị xoá khi việc rời trạng thái Hoàn thành.
+  approvedAt: timestamp("approved_at"),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

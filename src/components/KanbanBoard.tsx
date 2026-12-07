@@ -32,7 +32,12 @@ type Task = {
   createdAt: string;
   overallStatus?: "todo" | "in_progress" | "done"; // trạng thái chung của cả việc (status = trạng thái người xem thấy)
   evidenceCount?: number; // số lần nộp minh chứng
+  approvedAt?: string | null; // Giám đốc đã duyệt hoàn thành
+  approvedByName?: string | null;
 };
+
+/** Việc đã hoàn thành (cả việc) nhưng Giám đốc chưa duyệt */
+const awaitingReview = (t: Task) => (t.overallStatus ?? t.status) === "done" && !t.approvedAt;
 
 type Meeting = { id: number; title: string; meetingDate: string };
 
@@ -51,13 +56,14 @@ const MODULE_BY_LEVEL: Record<Level, ModuleCode> = {
   department: "department_tasks",
 };
 
-type QuickFilter = "" | "todo" | "in_progress" | "done" | "overdue" | "joint";
+type QuickFilter = "" | "todo" | "in_progress" | "done" | "review" | "overdue" | "joint";
 
 const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
   { key: "", label: "Tất cả", color: "#B51F2E" },
   { key: "todo", label: "Cần làm", color: STATUS_META.todo.color },
   { key: "in_progress", label: "Đang thực hiện", color: STATUS_META.in_progress.color },
   { key: "done", label: "Hoàn thành", color: STATUS_META.done.color },
+  { key: "review", label: "Chờ duyệt", color: "#D97706" },
   { key: "overdue", label: "Quá hạn", color: "#DC3545" },
   { key: "joint", label: "Liên phòng", color: "#7C3AED" },
 ];
@@ -65,6 +71,7 @@ const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
 function matchesQuick(t: Task, f: Exclude<QuickFilter, "">) {
   if (f === "overdue") return isOverdue(t);
   if (f === "joint") return (t.departments?.length ?? 0) > 1;
+  if (f === "review") return awaitingReview(t);
   return t.status === f;
 }
 
@@ -658,6 +665,14 @@ export function KanbanBoard({
                                   </span>
                                 )}
                                 {overdue && <span className="badge badge-overdue">Quá hạn</span>}
+                                {(t.overallStatus ?? t.status) === "done" &&
+                                  (t.approvedAt ? (
+                                    <span className="badge badge-done" title={t.approvedByName ? `Đã duyệt bởi ${t.approvedByName}` : "Đã duyệt"}>
+                                      <Check className="h-3 w-3" /> Đã duyệt
+                                    </span>
+                                  ) : (
+                                    <span className="badge badge-todo">Chờ duyệt</span>
+                                  ))}
                                 {(t.evidenceCount ?? 0) > 0 && (
                                   <span className="badge badge-done" title={`${t.evidenceCount} minh chứng`}>
                                     <Paperclip className="h-3 w-3" />
@@ -810,6 +825,7 @@ export function KanbanBoard({
             deptName={deptName}
             onClose={closeTask}
             onChangeStatus={canMove ? (status) => updateStatus(shownTask.id, status) : undefined}
+            onReviewed={loadTasks}
             onEvidenceCount={(n) => setRawTasks((ts) => ts.map((t) => (t.id === shownTask.id && t.evidenceCount !== n ? { ...t, evidenceCount: n } : t)))}
           />
         )}
@@ -959,12 +975,14 @@ function TaskDetailDrawer({
   onClose,
   onChangeStatus,
   onEvidenceCount,
+  onReviewed,
 }: {
   task: Task;
   deptName: (id: number | null) => string;
   onClose: () => void;
   onChangeStatus?: (status: Task["status"]) => void;
   onEvidenceCount?: (n: number) => void;
+  onReviewed?: () => void;
 }) {
   const [comments, setComments] = useState<{ id: number; content: string; userName: string | null; createdAt: string }[]>([]);
   const [content, setContent] = useState("");
@@ -1033,6 +1051,8 @@ function TaskDetailDrawer({
             <div className="mt-2 flex flex-wrap gap-1.5">
               <StatusBadge status={task.status} />
               {overdue && <span className="badge badge-overdue">Quá hạn</span>}
+              {(task.overallStatus ?? task.status) === "done" &&
+                (task.approvedAt ? <span className="badge badge-done"><Check className="h-3 w-3" /> Đã duyệt</span> : <span className="badge badge-todo">Chờ duyệt</span>)}
               {joint && !wholeViewer && task.overallStatus && task.overallStatus !== task.status && (
                 <span className="badge badge-neutral">Cả việc: {STATUS_META[task.overallStatus].label}</span>
               )}
@@ -1129,6 +1149,14 @@ function TaskDetailDrawer({
             </section>
           )}
 
+          {(task.overallStatus ?? task.status) === "done" && (
+            <ReviewPanel
+              task={task}
+              canReview={(viewer?.roles ?? []).some((r) => r.role === "bgd")}
+              onDone={() => onReviewed?.()}
+            />
+          )}
+
           <TaskEvidence
             taskId={task.id}
             canAdd={!viewOnly}
@@ -1187,5 +1215,123 @@ function TaskDetailDrawer({
         )}
       </motion.aside>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Xét duyệt của Giám đốc: việc đã Hoàn thành → xem minh chứng → Duyệt / Chưa đạt (trả về Đang thực hiện)
+// ---------------------------------------------------------------------------
+function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boolean; onDone: () => void }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const depts = task.level === "branch" ? task.departments ?? [] : [];
+  const [picked, setPicked] = useState<number[]>(() => depts.map((d) => d.id));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(body: Record<string, unknown>) {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/tasks/${task.id}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setError((await res?.json().catch(() => ({})))?.error ?? "Không thực hiện được");
+    setRejecting(false);
+    setReason("");
+    onDone();
+  }
+
+  if (task.approvedAt) {
+    return (
+      <section className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-sm">
+        <p className="flex items-center gap-1.5 font-semibold text-done">
+          <Check className="h-4 w-4" /> Đã duyệt hoàn thành
+        </p>
+        <p className="mt-0.5 text-[13px] text-muted">
+          {task.approvedByName ?? "Giám đốc"} · {formatDateTime(task.approvedAt)}
+        </p>
+        {canReview && !rejecting && (
+          <button type="button" onClick={() => setRejecting(true)} className="mt-2 text-[13px] font-medium text-overdue hover:underline">
+            Đánh giá lại: chưa đạt
+          </button>
+        )}
+        {rejecting && rejectForm()}
+      </section>
+    );
+  }
+
+  function rejectForm() {
+    return (
+      <div className="mt-3 space-y-2.5 rounded-lg border border-line bg-white p-3">
+        <label htmlFor={`rv-reason-${task.id}`} className="text-[13px] font-semibold text-ink">
+          Lý do chưa đạt / yêu cầu bổ sung
+        </label>
+        <textarea
+          id={`rv-reason-${task.id}`}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          placeholder="Ví dụ: thiếu biên bản có chữ ký, cần bổ sung danh sách…"
+          className="field resize-y"
+        />
+        {depts.length > 1 && (
+          <fieldset>
+            <legend className="mb-1 text-[13px] font-semibold text-ink">Phòng phải làm lại</legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {depts.map((d) => (
+                <label key={d.id} className="flex items-center gap-1.5 text-[13px] text-ink">
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(d.id)}
+                    onChange={(e) => setPicked((p) => (e.target.checked ? [...p, d.id] : p.filter((x) => x !== d.id)))}
+                    className="h-4 w-4 accent-red-700"
+                  />
+                  {d.code}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <p className="text-xs text-muted">Việc sẽ quay về <b className="text-ink">Đang thực hiện</b>; lý do được ghi vào mục Trao đổi và báo cho phòng.</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={() => setRejecting(false)} className="btn btn-secondary btn-sm" disabled={busy}>
+            Huỷ
+          </button>
+          <button
+            type="button"
+            disabled={busy || !reason.trim() || (depts.length > 1 && picked.length === 0)}
+            onClick={() => send({ decision: "reject", reason, departmentIds: picked })}
+            className="btn btn-sm bg-overdue text-white hover:opacity-90"
+          >
+            Trả về Đang thực hiện
+          </button>
+        </div>
+        {error && <p className="text-[13px] text-overdue">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <section className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm">
+      <p className="font-semibold text-[#B45309]">Chờ Giám đốc duyệt</p>
+      <p className="mt-0.5 text-[13px] text-muted">
+        {(task.evidenceCount ?? 0) > 0 ? `Có ${task.evidenceCount} minh chứng ở mục bên dưới.` : "Chưa có minh chứng nào."}
+      </p>
+      {canReview && !rejecting && (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => send({ decision: "approve" })} className="btn btn-sm bg-done text-white hover:opacity-90">
+            <Check className="h-3.5 w-3.5" /> Duyệt hoàn thành
+          </button>
+          <button type="button" disabled={busy} onClick={() => setRejecting(true)} className="btn btn-secondary btn-sm text-overdue">
+            Chưa đạt — trả về Đang thực hiện
+          </button>
+        </div>
+      )}
+      {rejecting && rejectForm()}
+      {error && !rejecting && <p className="mt-2 text-[13px] text-overdue">{error}</p>}
+    </section>
   );
 }

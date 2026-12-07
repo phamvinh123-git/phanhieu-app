@@ -18,6 +18,7 @@ type Task = {
   createdAt: string;
   departmentId: number | null;
   departments?: Dept[];
+  approvedAt?: string | null;
 };
 
 const LEVEL_LABEL: Record<Level, string> = { branch: "Cấp Phân hiệu", department: "Cấp Phòng" };
@@ -254,6 +255,7 @@ export default function ReportsPage() {
     return {
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
+      approved: filtered.filter((t) => t.status === "done" && t.approvedAt).length,
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
       todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
@@ -370,7 +372,7 @@ export default function ReportsPage() {
           tone="done"
           hint={
             stats.total
-              ? `${Math.round((stats.done / stats.total) * 100)}% tổng số`
+              ? `${Math.round((stats.done / stats.total) * 100)}% tổng số · GĐ đã duyệt ${stats.approved}`
               : undefined
           }
         />

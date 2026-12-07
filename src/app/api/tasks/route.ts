@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { tasks, taskDepartments, departments, taskEvidence } from "@/db/schema";
+import { tasks, taskDepartments, departments, taskEvidence, users } from "@/db/schema";
 import { and, eq, inArray, desc, sql } from "drizzle-orm";
 import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction, resolveScope } from "@/lib/permissions";
@@ -41,7 +41,13 @@ async function attachDepartments<T extends { id: number; level: string }>(rows: 
     .where(inArray(taskEvidence.taskId, ids))
     .groupBy(taskEvidence.taskId);
   const evBy = new Map(ev.map((e) => [e.taskId, e.n]));
-  return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [], evidenceCount: evBy.get(r.id) ?? 0 }));
+  // Tên người duyệt (Giám đốc) cho các việc đã duyệt
+  const approverIds = [...new Set(rows.map((r) => (r as { approvedBy?: string | null }).approvedBy).filter((x): x is string => !!x))];
+  const approvers = approverIds.length ? await db.select({ id: users.id, fullName: users.fullName }).from(users).where(inArray(users.id, approverIds)) : [];
+  const approverName = new Map(approvers.map((u) => [u.id, u.fullName]));
+  return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [], evidenceCount: evBy.get(r.id) ?? 0,
+    approvedByName: approverName.get((r as { approvedBy?: string | null }).approvedBy ?? "") ?? null,
+  }));
 }
 
 export async function GET(req: NextRequest) {

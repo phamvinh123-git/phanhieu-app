@@ -256,6 +256,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   updates.updatedAt = new Date();
+  // Rời trạng thái Hoàn thành → kết quả duyệt cũ không còn giá trị (hoàn thành lại sẽ phải duyệt lại)
+  if (updates.status && updates.status !== "done") {
+    updates.approvedAt = null;
+    updates.approvedBy = null;
+  }
   const [row] = await db.update(tasks).set(updates).where(eq(tasks.id, taskId)).returning();
 
   if (deptStatusNote) {
