@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, Download, ArrowUpDown, ArrowDown, ArrowUp, Table2, CircleAlert } from "lucide-react";
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
-import { viewerStatus, deriveStatus } from "@/lib/task-status";
+import { viewerStatus } from "@/lib/task-status";
 import { PageHeader, KpiCard, EmptyState, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
 
 type Level = "branch" | "department";
@@ -22,30 +22,33 @@ type Task = {
 
 const LEVEL_LABEL: Record<Level, string> = { branch: "Cấp Phân hiệu", department: "Cấp Phòng" };
 
-type DeptRow = { id: number; code: string; name: string; total: number; todo: number; inProgress: number; waiting: number; done: number; overdue: number; multi: number };
-type DeptSortKey = "name" | "total" | "todo" | "inProgress" | "waiting" | "done" | "overdue" | "multi" | "rate";
+/** Một dòng thống kê — MỖI VIỆC CHỈ ĐẾM MỘT LẦN: việc riêng tính cho phòng phụ trách, việc liên phòng gom vào một dòng riêng */
+type StatRow = { total: number; todo: number; inProgress: number; done: number; overdue: number };
+type DeptRow = StatRow & { id: number; code: string; name: string; jointTotal: number; jointOwnDone: number };
+type DeptSortKey = "name" | "total" | "todo" | "inProgress" | "done" | "overdue" | "rate" | "joint";
 const DEPT_COLS: { key: DeptSortKey; label: string }[] = [
   { key: "name", label: "Đơn vị" },
   { key: "total", label: "Số việc" },
   { key: "todo", label: "Cần làm" },
   { key: "inProgress", label: "Đang làm" },
-  { key: "waiting", label: "Xong phần mình, chờ phòng khác" },
   { key: "done", label: "Hoàn thành" },
   { key: "overdue", label: "Quá hạn" },
-  { key: "multi", label: "Liên phòng" },
-  { key: "rate", label: "Phòng đã xong" },
+  { key: "rate", label: "Tỉ lệ HT" },
 ];
+const emptyStat = (): StatRow => ({ total: 0, todo: 0, inProgress: 0, done: 0, overdue: 0 });
+function addStat(e: StatRow, status: TaskStatus, dueDate: string | null) {
+  e.total++;
+  if (status === "todo") e.todo++;
+  else if (status === "in_progress") e.inProgress++;
+  else e.done++;
+  if (isOverdue({ status, dueDate })) e.overdue++;
+}
+const pctOf = (x: StatRow) => (x.total ? Math.round((x.done / x.total) * 100) : 0);
 
 /** Trạng thái phần việc của MỘT phòng trong nhiệm vụ (việc liên phòng: mỗi phòng một trạng thái) */
 function deptStatusOf(t: Task, deptId: number): TaskStatus {
   if (t.level !== "branch") return t.status;
   return t.departments?.find((d) => d.id === deptId)?.status ?? t.status;
-}
-
-/** Trạng thái CHUNG của cả việc (việc liên phòng: xong khi mọi phòng xong) — không phụ thuộc người xem */
-function overallOf(t: Task): TaskStatus {
-  if (t.level === "branch" && t.departments?.length) return deriveStatus(t.departments.map((d) => d.status ?? t.status));
-  return t.status;
 }
 
 function deptIdsOf(t: Task) {
@@ -184,30 +187,35 @@ export default function ReportsPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const deptTable = useMemo(() => {
     const rows = new Map<number, DeptRow>();
-    for (const d of depts) if (!ownDeptIds || ownDeptIds.has(d.id)) rows.set(d.id, { id: d.id, code: d.code, name: d.name, total: 0, todo: 0, inProgress: 0, waiting: 0, done: 0, overdue: 0, multi: 0 });
+    for (const d of depts)
+      if (!ownDeptIds || ownDeptIds.has(d.id)) rows.set(d.id, { id: d.id, code: d.code, name: d.name, ...emptyStat(), jointTotal: 0, jointOwnDone: 0 });
+    const joint = emptyStat();
+    const all = emptyStat();
     for (const t of filteredAllDepts) {
       const ids = deptIdsOf(t);
-      for (const id of ids) {
-        const e = rows.get(id);
-        if (!e) continue;
-        const ds = deptStatusOf(t, id); // trạng thái phần việc của chính phòng này
-        e.total++;
-        if (ds === "todo") e.todo++;
-        else if (ds === "in_progress") e.inProgress++;
-        else if (overallOf(t) === "done") e.done++;
-        else e.waiting++; // phòng này đã xong phần mình, còn phòng khác chưa xong
-        if (isOverdue({ status: ds, dueDate: t.dueDate })) e.overdue++;
-        if (ids.length > 1) e.multi++;
+      addStat(all, t.status, t.dueDate);
+      if (ids.length > 1) {
+        addStat(joint, t.status, t.dueDate); // việc liên phòng: đếm 1 lần ở dòng riêng
+        for (const id of ids) {
+          const e = rows.get(id);
+          if (!e) continue;
+          e.jointTotal++;
+          if (deptStatusOf(t, id) === "done") e.jointOwnDone++;
+        }
+      } else if (ids.length === 1) {
+        const e = rows.get(ids[0]);
+        if (e) addStat(e, t.status, t.dueDate);
       }
     }
     const list = [...rows.values()];
-    const val = (x: DeptRow) => (sortKey === "rate" ? (x.total ? (x.done + x.waiting) / x.total : -1) : sortKey === "name" ? x.code : x[sortKey]);
+    const val = (x: DeptRow) =>
+      sortKey === "rate" ? (x.total ? x.done / x.total : -1) : sortKey === "name" ? x.code : sortKey === "joint" ? x.jointTotal : x[sortKey];
     list.sort((a, b) => {
       const va = val(a), vb = val(b);
       const c = typeof va === "string" ? va.localeCompare(vb as string, "vi") : (va as number) - (vb as number);
       return (sortDir === "asc" ? c : -c) || a.code.localeCompare(b.code);
     });
-    return { list };
+    return { list, joint, all };
   }, [filteredAllDepts, depts, sortKey, sortDir, ownDeptIds]);
 
   function toggleSort(k: DeptSortKey) {
@@ -220,14 +228,16 @@ export default function ReportsPage() {
 
   function exportDeptCsv() {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const head = ["Mã", "Đơn vị", "Số việc", "Cần làm", "Đang thực hiện", "Xong phần mình, chờ phòng khác", "Hoàn thành", "Quá hạn", "Liên phòng", "Phòng đã xong (%)"];
-    const line = (x: DeptRow, code: string, name: string) =>
-      [code, name, x.total, x.todo, x.inProgress, x.waiting, x.done, x.overdue, x.multi, x.total ? Math.round(((x.done + x.waiting) / x.total) * 100) : 0];
+    const head = ["Mã", "Đơn vị", "Số việc", "Cần làm", "Đang thực hiện", "Hoàn thành", "Quá hạn", "Tỉ lệ hoàn thành (%)", "Việc liên phòng tham gia", "Đã xong phần mình (liên phòng)"];
+    const line = (x: StatRow, code: string, name: string, extra: (number | string)[] = ["", ""]) =>
+      [code, name, x.total, x.todo, x.inProgress, x.done, x.overdue, pctOf(x), ...extra];
     const range = fromDate || toDate ? ` (hạn ${fromDate || "…"} → ${toDate || "…"})` : "";
     const lines = [
-      [`Thống kê công việc của đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`].map(esc).join(","),
+      [`Thống kê công việc của đơn vị${range} — xuất ngày ${new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} — mỗi việc chỉ tính một lần`].map(esc).join(","),
       head.map(esc).join(","),
-      ...deptTable.list.map((x) => line(x, x.code, x.name).map(esc).join(",")),
+      ...deptTable.list.map((x) => line(x, x.code, x.name, [x.jointTotal, x.jointOwnDone]).map(esc).join(",")),
+      line(deptTable.joint, "", "Việc liên phòng (nhiều phòng cùng làm)").map(esc).join(","),
+      line(deptTable.all, "", "Tổng cộng").map(esc).join(","),
     ];
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -244,10 +254,6 @@ export default function ReportsPage() {
     return {
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
-      // Việc liên phòng: đã có phòng xong phần mình nhưng chưa phải tất cả phòng → cả việc chưa tính là Hoàn thành
-      partialJoint: filtered.filter((t) => overallOf(t) !== "done" && (t.departments?.length ?? 0) > 1 && t.departments!.some((d) => d.status === "done")).length,
-      // Trưởng phòng: việc phòng mình đã xong nhưng phòng khác chưa xong
-      waitingOwn: filtered.filter((t) => t.status === "done" && overallOf(t) !== "done").length,
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
       todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
@@ -353,7 +359,7 @@ export default function ReportsPage() {
           tone="progress"
           hint={
             stats.total
-              ? `${Math.round((stats.inProgress / stats.total) * 100)}% tổng số${!ownDeptIds && stats.partialJoint ? ` · gồm ${stats.partialJoint} việc có phòng đã xong, chờ phòng khác` : ""}`
+              ? `${Math.round((stats.inProgress / stats.total) * 100)}% tổng số`
               : undefined
           }
         />
@@ -364,7 +370,7 @@ export default function ReportsPage() {
           tone="done"
           hint={
             stats.total
-              ? `${Math.round((stats.done / stats.total) * 100)}% tổng số${ownDeptIds && stats.waitingOwn ? ` · gồm ${stats.waitingOwn} việc phòng bạn đã xong, chờ phòng khác` : ""}`
+              ? `${Math.round((stats.done / stats.total) * 100)}% tổng số`
               : undefined
           }
         />
@@ -379,22 +385,25 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {/* Bảng thống kê theo từng phòng */}
+      {/* Bảng thống kê theo từng phòng — mỗi việc chỉ tính một lần, cộng các dòng = các ô phía trên */}
       <section className="todo-card mt-5 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex items-center gap-2">
-            <Table2 className="h-[18px] w-[18px] text-red-700" />
+            <Table2 className="h-[18px] w-[18px] shrink-0 text-red-700" />
             <div>
-              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">{ownDeptIds ? "Tiến độ của phòng" : "Tiến độ của từng phòng"} <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-                <><b className="text-ink">Số việc</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
-                <><b className="text-ink">Cần làm + Đang làm + Xong phần mình, chờ phòng khác + Hoàn thành</b> = Số việc.</>,
-                <><b className="text-ink">Hoàn thành</b>: việc đã xong hẳn (mọi phòng tham gia đều xong) — cùng cách đếm với ô Hoàn thành phía trên.</>,
-                <><b className="text-ink">Xong phần mình, chờ phòng khác</b>: việc làm chung, phòng này đã xong phần của mình nhưng còn phòng khác chưa xong.</>,
-                <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
-                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Phòng đã xong</b> = (Xong phần mình + Hoàn thành) ÷ Số việc.</>,
-                <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
-              ]} /></h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">Mỗi phòng tính phần việc của mình — việc làm chung với phòng khác vẫn tính cho từng phòng.</p>
+              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">
+                {ownDeptIds ? "Tiến độ của phòng" : "Tiến độ của từng phòng"}{" "}
+                <InfoTip
+                  items={[
+                    ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+                    <><b className="text-ink">Mỗi việc chỉ tính một lần.</b> Việc riêng tính cho phòng phụ trách; việc nhiều phòng cùng làm gom vào dòng <b className="text-ink">Việc liên phòng</b>.</>,
+                    <>Dòng <b className="text-ink">Tổng cộng</b> = cộng các dòng trên = đúng các ô số liệu đầu trang.</>,
+                    <>Cột <b className="text-ink">Liên phòng</b> của mỗi phòng: phòng đã xong phần mình ở bao nhiêu việc liên phòng (ví dụ 3/8 = tham gia 8 việc, đã xong phần mình 3 việc).</>,
+                    <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
+                  ]}
+                />
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-muted">Mỗi việc chỉ tính một lần — cộng các dòng ra đúng các ô phía trên.</p>
             </div>
           </div>
           <button onClick={exportDeptCsv} disabled={loading} className="btn btn-secondary btn-sm">
@@ -405,76 +414,94 @@ export default function ReportsPage() {
           <div className="mx-5 mb-5 h-48 animate-pulse rounded-lg bg-slate-100" />
         ) : (
           <>
-          {/* Điện thoại: mỗi phòng một thẻ */}
-          <ul className="divide-y divide-line border-t border-line sm:hidden">
-            {deptTable.list.map((x) => {
-              const pct = x.total ? Math.round(((x.done + x.waiting) / x.total) * 100) : 0;
-              const selected = deptFilter === String(x.id);
-              return (
-                <li key={x.id}>
-                  <button
-                    onClick={() => setDeptFilter(selected ? "" : String(x.id))}
-                    className={`block w-full px-5 py-3 text-left ${selected ? "bg-red-50/70" : "active:bg-slate-50"}`}
-                  >
+            {/* Điện thoại / màn hẹp: mỗi phòng một thẻ */}
+            <ul className="divide-y divide-line border-t border-line lg:hidden">
+              {[
+                ...deptTable.list.map((x) => ({ kind: "dept" as const, x })),
+                ...(deptTable.joint.total ? [{ kind: "joint" as const, x: deptTable.joint }] : []),
+                { kind: "all" as const, x: deptTable.all },
+              ].map((r) => {
+                const x = r.x;
+                const d = r.kind === "dept" ? (r.x as DeptRow) : null;
+                const selected = d ? deptFilter === String(d.id) : false;
+                const body = (
+                  <>
                     <div className="flex items-baseline justify-between gap-3">
                       <p className="flex min-w-0 items-baseline gap-2">
-                        <span className="shrink-0 font-semibold text-ink">{x.code}</span>
-                        <span className="min-w-0 truncate text-xs text-muted">{x.name}</span>
+                        {d ? (
+                          <>
+                            <span className="shrink-0 font-semibold text-ink">{d.code}</span>
+                            <span className="min-w-0 truncate text-xs text-muted">{d.name}</span>
+                          </>
+                        ) : (
+                          <span className="font-semibold text-ink">{r.kind === "joint" ? "Việc liên phòng (nhiều phòng cùng làm)" : "Tổng cộng"}</span>
+                        )}
                       </p>
                       <p className="shrink-0 text-[13px] text-muted">
                         <b className="text-[17px] tabular-nums text-ink">{x.total}</b> việc
                       </p>
                     </div>
                     {x.total > 0 && (
-                      <>
-                        <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-slate-100">
-                          <div className="h-full bg-done" style={{ width: `${(x.done / x.total) * 100}%` }} />
-                          <div className="h-full bg-[#86EFAC]" style={{ width: `${(x.waiting / x.total) * 100}%` }} />
-                          <div className="h-full bg-progress" style={{ width: `${(x.inProgress / x.total) * 100}%` }} />
-                        </div>
-                        <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] tabular-nums text-muted">
-                          <span>Cần làm {x.todo}</span>
-                          <span className="text-progress">Đang làm {x.inProgress}</span>
-                          {x.waiting > 0 && <span className="text-[#15803D]">Xong phần mình, chờ phòng khác {x.waiting}</span>}
-                          <span className="text-done">Hoàn thành {x.done}</span>
-                          <span className="font-medium text-ink">Phòng đã xong {pct}%</span>
-                          {x.overdue > 0 && <span className="font-semibold text-overdue">Quá hạn {x.overdue}</span>}
-                          {x.multi > 0 && <span>Liên phòng {x.multi}</span>}
-                        </p>
-                      </>
+                      <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-slate-200/70">
+                        <div className="h-full bg-done" style={{ width: `${(x.done / x.total) * 100}%` }} />
+                        <div className="h-full bg-progress" style={{ width: `${(x.inProgress / x.total) * 100}%` }} />
+                      </div>
                     )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="thin-scrollbar hidden overflow-x-auto sm:block">
-            <table className="data-table min-w-[860px]">
+                    <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] tabular-nums text-muted">
+                      <span>Cần làm {x.todo}</span>
+                      <span className="text-progress">Đang làm {x.inProgress}</span>
+                      <span className="text-done">Hoàn thành {x.done} ({pctOf(x)}%)</span>
+                      {x.overdue > 0 && <span className="font-semibold text-overdue">Quá hạn {x.overdue}</span>}
+                    </p>
+                    {d && d.jointTotal > 0 && (
+                      <p className="mt-0.5 text-[12px] text-muted">
+                        Liên phòng: đã xong phần mình <b className="tabular-nums text-ink">{d.jointOwnDone}/{d.jointTotal}</b> việc
+                      </p>
+                    )}
+                  </>
+                );
+                return (
+                  <li key={d ? d.id : r.kind} className={r.kind === "all" ? "bg-slate-50" : r.kind === "joint" ? "bg-slate-50/50" : ""}>
+                    {d ? (
+                      <button
+                        onClick={() => setDeptFilter(selected ? "" : String(d.id))}
+                        className={`block w-full px-5 py-3 text-left ${selected ? "bg-red-50/70" : "active:bg-slate-50"}`}
+                      >
+                        {body}
+                      </button>
+                    ) : (
+                      <div className="px-5 py-3">{body}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            {/* Máy tính: bảng vừa khung, không phải kéo ngang */}
+            <table className="data-table hidden w-full table-fixed lg:table [&_td]:!px-2.5 [&_th]:!px-2.5 [&_td:first-child]:!pl-5 [&_th:first-child]:!pl-5 [&_td:last-child]:!pr-5 [&_th:last-child]:!pr-5">
+              <colgroup>
+                <col />
+                <col className="w-[72px]" />
+                <col className="w-[78px]" />
+                <col className="w-[82px]" />
+                <col className="w-[96px]" />
+                <col className="w-[74px]" />
+                <col className="w-[130px]" />
+                <col className="w-[96px]" />
+              </colgroup>
               <thead>
                 <tr>
-                  {DEPT_COLS.map((c) => {
+                  {[...DEPT_COLS, { key: "joint" as const, label: "Liên phòng" }].map((c) => {
                     const active = sortKey === c.key;
                     const Icon = !active ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown;
                     return (
-                      <th
-                        key={c.key}
-                        className={`${c.key === "name" ? "sticky left-0 z-[1]" : "!text-right"} ${c.key === "rate" ? "w-[160px]" : ""}`}
-                      >
+                      <th key={c.key} className={c.key === "name" ? "" : "!text-right"} title={c.key === "joint" ? "Đã xong phần mình / số việc liên phòng tham gia" : undefined}>
                         <button
                           onClick={() => toggleSort(c.key)}
                           className={`inline-flex items-center gap-1 whitespace-nowrap ${active ? "text-ink" : ""}`}
-                          title="Sắp xếp"
                         >
-                          {c.key === "waiting" ? (
-                            <span className="text-right leading-tight">
-                              Xong phần mình,
-                              <br />
-                              chờ phòng khác
-                            </span>
-                          ) : (
-                            c.label
-                          )}
-                          <Icon className={`h-3.5 w-3.5 ${active ? "text-red-700" : "text-slate-300"}`} />
+                          {c.label}
+                          <Icon className={`h-3 w-3 ${active ? "text-red-700" : "text-slate-300"}`} />
                         </button>
                       </th>
                     );
@@ -483,7 +510,7 @@ export default function ReportsPage() {
               </thead>
               <tbody>
                 {deptTable.list.map((x) => {
-                  const pct = x.total ? Math.round(((x.done + x.waiting) / x.total) * 100) : 0;
+                  const pct = pctOf(x);
                   const selected = deptFilter === String(x.id);
                   return (
                     <tr
@@ -492,25 +519,20 @@ export default function ReportsPage() {
                       className={`cursor-pointer ${selected ? "bg-red-50/70" : ""}`}
                       title={selected ? "Bỏ lọc theo phòng này" : "Lọc cả trang theo phòng này"}
                     >
-                      <td className={`sticky left-0 z-[1] max-w-[280px] ${selected ? "bg-red-50" : "bg-white"}`}>
+                      <td className="min-w-0">
                         <p className="font-semibold text-ink">{x.code}</p>
                         <p className="truncate text-xs text-muted" title={x.name}>{x.name}</p>
                       </td>
-                      <td className="text-right font-semibold tabular-nums text-ink">{x.total}</td>
+                      <td className="text-right font-semibold tabular-nums text-ink">{x.total || "–"}</td>
                       <td className="text-right tabular-nums text-muted">{x.todo || "–"}</td>
                       <td className="text-right tabular-nums text-progress">{x.inProgress || "–"}</td>
-                      <td className={`text-right tabular-nums ${x.waiting ? "font-medium text-[#15803D]" : "text-muted"}`}>{x.waiting || "–"}</td>
                       <td className="text-right tabular-nums text-done">{x.done || "–"}</td>
                       <td className={`text-right tabular-nums ${x.overdue ? "font-semibold text-overdue" : "text-muted"}`}>{x.overdue || "–"}</td>
-                      <td className="text-right tabular-nums text-muted">{x.multi || "–"}</td>
                       <td>
                         {x.total ? (
                           <div className="flex items-center justify-end gap-2">
-                            <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
-                              <div className="flex h-full">
-                                <div className="h-full bg-done" style={{ width: `${(x.done / x.total) * 100}%` }} />
-                                <div className="h-full bg-[#86EFAC]" style={{ width: `${(x.waiting / x.total) * 100}%` }} />
-                              </div>
+                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-done" style={{ width: `${pct}%` }} />
                             </div>
                             <span className="w-9 text-right text-[13px] font-medium tabular-nums text-ink">{pct}%</span>
                           </div>
@@ -518,14 +540,39 @@ export default function ReportsPage() {
                           <p className="text-right text-muted">–</p>
                         )}
                       </td>
+                      <td className="text-right tabular-nums text-muted">{x.jointTotal ? <><b className="text-ink">{x.jointOwnDone}</b>/{x.jointTotal}</> : "–"}</td>
                     </tr>
                   );
                 })}
               </tbody>
+              <tfoot>
+                {deptTable.joint.total > 0 && (
+                  <tr className="border-t-2 border-line">
+                    <td className="font-medium text-ink">
+                      Việc liên phòng
+                      <p className="truncate text-xs font-normal text-muted">Nhiều phòng cùng làm — tính 1 lần</p>
+                    </td>
+                    <td className="text-right font-semibold tabular-nums text-ink">{deptTable.joint.total}</td>
+                    <td className="text-right tabular-nums text-muted">{deptTable.joint.todo || "–"}</td>
+                    <td className="text-right tabular-nums text-progress">{deptTable.joint.inProgress || "–"}</td>
+                    <td className="text-right tabular-nums text-done">{deptTable.joint.done || "–"}</td>
+                    <td className={`text-right tabular-nums ${deptTable.joint.overdue ? "font-semibold text-overdue" : "text-muted"}`}>{deptTable.joint.overdue || "–"}</td>
+                    <td className="text-right text-[13px] font-medium tabular-nums text-ink">{pctOf(deptTable.joint)}%</td>
+                    <td />
+                  </tr>
+                )}
+                <tr className="border-t-2 border-line bg-slate-50 font-semibold">
+                  <td className="text-ink">Tổng cộng</td>
+                  <td className="text-right tabular-nums text-ink">{deptTable.all.total}</td>
+                  <td className="text-right tabular-nums">{deptTable.all.todo}</td>
+                  <td className="text-right tabular-nums text-progress">{deptTable.all.inProgress}</td>
+                  <td className="text-right tabular-nums text-done">{deptTable.all.done}</td>
+                  <td className="text-right tabular-nums text-overdue">{deptTable.all.overdue}</td>
+                  <td className="text-right tabular-nums text-ink">{pctOf(deptTable.all)}%</td>
+                  <td />
+                </tr>
+              </tfoot>
             </table>
-
-          </div>
-          
           </>
         )}
       </section>
