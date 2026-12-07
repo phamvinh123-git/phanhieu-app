@@ -33,6 +33,8 @@ export const AUDIT_ACTIONS = {
   "user.lock": "Tạm khoá tài khoản",
   "user.unlock": "Mở khoá tài khoản",
   "user.roles": "Đổi phân quyền",
+  "user.update_info": "Sửa thông tin cá nhân",
+  "user.reset_password": "Đặt lại mật khẩu",
   "user.auto_lock": "Tự khoá do hết hạn quyền",
   "system.reset_work_data": "Xoá dữ liệu công việc",
   "system.dept_status": "Chuyển trạng thái theo từng phòng",

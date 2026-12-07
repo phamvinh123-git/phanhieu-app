@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { users, userRoles } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
+import { hashPassword } from "@/lib/auth";
 import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction } from "@/lib/permissions";
 import { ROLE_CODES, ROLE_SCOPE } from "@/lib/rbac-config";
@@ -27,6 +28,38 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return jsonError("Không thể tự tạm khoá tài khoản của chính mình");
   }
   const roleAssignments = Array.isArray(body?.roles) ? body.roles : null;
+
+  // ---- Thông tin cá nhân: họ tên, email đăng nhập, số điện thoại; đặt lại mật khẩu ----
+  const info: Partial<typeof users.$inferInsert> = {};
+  if (typeof body?.fullName === "string") {
+    const v = body.fullName.trim().replace(/\s+/g, " ");
+    if (!v) return jsonError("Họ tên không được để trống");
+    if (v.length > 120) return jsonError("Họ tên quá dài");
+    if (v !== target.fullName) info.fullName = v;
+  }
+  if (typeof body?.email === "string") {
+    const v = body.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return jsonError("Email không hợp lệ");
+    if (v !== target.email.toLowerCase()) {
+      const [dup] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(sql`lower(${users.email}) = ${v}`, ne(users.id, id)));
+      if (dup) return jsonError("Email này đã được dùng cho tài khoản khác");
+      info.email = v;
+    }
+  }
+  if (typeof body?.phone === "string") {
+    const v = body.phone.trim();
+    if (v && !/^[0-9+().\s-]{8,20}$/.test(v)) return jsonError("Số điện thoại không hợp lệ");
+    if ((v || null) !== target.phone) info.phone = v || null;
+  }
+  let passwordReset = false;
+  if (typeof body?.newPassword === "string" && body.newPassword) {
+    if (body.newPassword.length < 8) return jsonError("Mật khẩu mới phải có ít nhất 8 ký tự");
+    info.passwordHash = await hashPassword(body.newPassword);
+    passwordReset = true;
+  }
 
   if (roleAssignments) {
     if (roleAssignments.length === 0) return jsonError("Phải giữ ít nhất 1 vai trò");
@@ -55,6 +88,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   await db.transaction(async (tx) => {
+    if (Object.keys(info).length) await tx.update(users).set(info).where(eq(users.id, id));
     if (typeof body?.isActive === "boolean") {
       await tx.update(users).set({ isActive: body.isActive }).where(eq(users.id, id));
     }
@@ -72,6 +106,16 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   });
 
+  const FIELD_VN: Record<string, string> = { fullName: "họ tên", email: "email", phone: "số điện thoại" };
+  const changed = Object.keys(info).filter((k) => k !== "passwordHash");
+  if (changed.length) {
+    const meta: Record<string, { from: unknown; to: unknown }> = {};
+    for (const k of changed) meta[k] = { from: target[k as keyof typeof target], to: info[k as keyof typeof info] };
+    await audit(session, "user.update_info", `Sửa ${changed.map((k) => FIELD_VN[k]).join(", ")} của ${target.fullName}`, { entityId: id, meta });
+  }
+  if (passwordReset) {
+    await audit(session, "user.reset_password", `Đặt lại mật khẩu cho ${info.fullName ?? target.fullName}`, { entityId: id });
+  }
   if (typeof body?.isActive === "boolean" && body.isActive !== target.isActive) {
     await audit(session, body.isActive ? "user.unlock" : "user.lock", `${body.isActive ? "Mở khoá" : "Tạm khoá"} tài khoản ${target.fullName}`, {
       entityId: id,

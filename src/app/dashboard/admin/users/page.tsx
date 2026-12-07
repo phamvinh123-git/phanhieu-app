@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus, X, Trash2, Pencil, Search, Lock, LockOpen, Users as UsersIcon } from "lucide-react";
+import { Plus, X, Trash2, Pencil, Search, Lock, LockOpen, Users as UsersIcon, UserPen } from "lucide-react";
 import { useMe } from "@/components/MeProvider";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { initials } from "@/components/layout/AppShell";
@@ -37,6 +37,7 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [editingUser, setEditingUser] = useState<UserRow | null>(null);
+  const [editingInfo, setEditingInfo] = useState<UserRow | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"" | "active" | "locked">("");
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -154,7 +155,7 @@ export default function AdminUsersPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="data-table min-w-[900px]">
+            <table className="data-table min-w-[760px]">
               <thead>
                 <tr>
                   <th>Người dùng</th>
@@ -180,7 +181,7 @@ export default function AdminUsersPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="min-w-[160px] max-w-[220px] text-muted">{units.length ? units.join(", ") : "Toàn Phân hiệu"}</td>
+                      <td className="min-w-[130px] max-w-[190px] text-muted">{units.length ? units.join(", ") : "Toàn Phân hiệu"}</td>
                       <td>
                         <div className="flex flex-wrap gap-1.5">
                           {u.roles.map((r, ri) => (
@@ -208,25 +209,28 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
-                          <button onClick={() => setEditingUser(u)} className="btn btn-soft btn-sm">
-                            <Pencil className="h-3.5 w-3.5" /> Sửa phân quyền
+                          <button onClick={() => setEditingInfo(u)} className="btn btn-secondary btn-sm" title="Sửa họ tên, email, điện thoại, đặt lại mật khẩu">
+                            <UserPen className="h-3.5 w-3.5" /> <span className="hidden min-[1400px]:inline">Thông tin</span>
+                          </button>
+                          <button onClick={() => setEditingUser(u)} className="btn btn-soft btn-sm" title="Sửa vai trò, phòng, thời hạn quyền">
+                            <Pencil className="h-3.5 w-3.5" /> <span className="hidden min-[1400px]:inline">Phân quyền</span>
                           </button>
                           {u.id !== me?.user?.id &&
                             (u.isActive ? (
                               <button
                                 onClick={() => toggleActive(u)}
                                 disabled={togglingId === u.id}
-                                className="btn btn-danger btn-sm w-[104px]"
+                                className="btn btn-danger btn-sm min-[1400px]:w-[92px]" title="Tạm khoá tài khoản"
                               >
-                                <Lock className="h-3.5 w-3.5" /> Tạm khoá
+                                <Lock className="h-3.5 w-3.5" /> <span className="hidden min-[1400px]:inline">Khoá</span>
                               </button>
                             ) : (
                               <button
                                 onClick={() => toggleActive(u)}
                                 disabled={togglingId === u.id}
-                                className="btn btn-secondary btn-sm w-[104px]"
+                                className="btn btn-secondary btn-sm min-[1400px]:w-[92px]" title="Mở khoá tài khoản"
                               >
-                                <LockOpen className="h-3.5 w-3.5" /> Mở khoá
+                                <LockOpen className="h-3.5 w-3.5" /> <span className="hidden min-[1400px]:inline">Mở khoá</span>
                               </button>
                             ))}
                         </div>
@@ -247,6 +251,19 @@ export default function AdminUsersPage() {
             onClose={() => setShowCreate(false)}
             onCreated={() => {
               setShowCreate(false);
+              load();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {editingInfo && (
+          <EditInfoModal
+            user={editingInfo}
+            onClose={() => setEditingInfo(null)}
+            onSaved={() => {
+              setEditingInfo(null);
               load();
             }}
           />
@@ -584,6 +601,97 @@ function EditUserModal({
         >
           {saving ? "Đang lưu..." : "Lưu thay đổi"}
         </motion.button>
+      </form>
+    </ModalShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modal: sửa thông tin cá nhân (họ tên, email đăng nhập, điện thoại) + đặt lại mật khẩu
+// ---------------------------------------------------------------------------
+
+function EditInfoModal({ user, onClose, onSaved }: { user: UserRow; onClose: () => void; onSaved: () => void }) {
+  const [fullName, setFullName] = useState(user.fullName);
+  const [email, setEmail] = useState(user.email);
+  const [phone, setPhone] = useState(user.phone ?? "");
+  const [resetPw, setResetPw] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const emailChanged = email.trim().toLowerCase() !== user.email.toLowerCase();
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (resetPw && newPassword.length < 8) return setError("Mật khẩu mới phải có ít nhất 8 ký tự");
+    setSaving(true);
+    const res = await fetch(`/api/admin/users/${user.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullName, email, phone, ...(resetPw ? { newPassword } : {}) }),
+    });
+    setSaving(false);
+    if (!res.ok) return setError((await res.json().catch(() => ({}))).error ?? "Không thể lưu thay đổi");
+    onSaved();
+  }
+
+  return (
+    <ModalShell onClose={onClose} maxWidth="max-w-lg">
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-ink">Sửa thông tin cá nhân</h2>
+          <p className="text-xs text-slate-500">{user.fullName}</p>
+        </div>
+        <button onClick={onClose} aria-label="Đóng" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <form onSubmit={submit} className="space-y-3">
+        <div>
+          <label htmlFor="ei-name" className="field-label">Họ và tên (kèm học hàm, học vị nếu có)</label>
+          <input id="ei-name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="field" placeholder="VD: ThS. Nguyễn Văn A" required />
+        </div>
+        <div>
+          <label htmlFor="ei-email" className="field-label">Email đăng nhập</label>
+          <input id="ei-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="field" required />
+          {emailChanged && <p className="mt-1 text-xs text-[#B45309]">Lần đăng nhập sau, người này phải dùng email mới.</p>}
+        </div>
+        <div>
+          <label htmlFor="ei-phone" className="field-label">Số điện thoại</label>
+          <input id="ei-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="field" placeholder="VD: 0912 345 678" />
+        </div>
+
+        <div className="rounded-lg border border-line p-3">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={resetPw} onChange={(e) => setResetPw(e.target.checked)} className="h-4 w-4" />
+            Đặt lại mật khẩu (khi người dùng quên mật khẩu)
+          </label>
+          {resetPw && (
+            <div className="mt-2">
+              <label htmlFor="ei-pw" className="field-label">Mật khẩu mới (ít nhất 8 ký tự)</label>
+              <input id="ei-pw" type="text" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="field" />
+              <p className="mt-1 text-xs text-muted">Báo mật khẩu này cho người dùng và nhắc họ đổi lại sau khi đăng nhập.</p>
+            </div>
+          )}
+        </div>
+
+        <AnimatePresence>
+          {error && (
+            <motion.p
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="rounded-lg bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]"
+            >
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
+
+        <button type="submit" disabled={saving} className="btn btn-primary w-full">
+          {saving ? "Đang lưu..." : "Lưu thông tin"}
+        </button>
       </form>
     </ModalShell>
   );
