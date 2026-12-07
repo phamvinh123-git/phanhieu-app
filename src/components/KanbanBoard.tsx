@@ -36,9 +36,6 @@ type Task = {
   approvedByName?: string | null;
 };
 
-/** Việc đã hoàn thành (cả việc) nhưng Giám đốc chưa duyệt */
-const awaitingReview = (t: Task) => (t.overallStatus ?? t.status) === "done" && !t.approvedAt;
-
 type Meeting = { id: number; title: string; meetingDate: string };
 
 function meetingLabel(m: Meeting) {
@@ -56,14 +53,13 @@ const MODULE_BY_LEVEL: Record<Level, ModuleCode> = {
   department: "department_tasks",
 };
 
-type QuickFilter = "" | "todo" | "in_progress" | "done" | "review" | "overdue" | "joint";
+type QuickFilter = "" | "todo" | "in_progress" | "done" | "overdue" | "joint";
 
 const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
   { key: "", label: "Tất cả", color: "#B51F2E" },
   { key: "todo", label: "Cần làm", color: STATUS_META.todo.color },
   { key: "in_progress", label: "Đang thực hiện", color: STATUS_META.in_progress.color },
   { key: "done", label: "Hoàn thành", color: STATUS_META.done.color },
-  { key: "review", label: "Chờ duyệt", color: "#D97706" },
   { key: "overdue", label: "Quá hạn", color: "#DC3545" },
   { key: "joint", label: "Liên phòng", color: "#7C3AED" },
 ];
@@ -71,7 +67,6 @@ const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
 function matchesQuick(t: Task, f: Exclude<QuickFilter, "">) {
   if (f === "overdue") return isOverdue(t);
   if (f === "joint") return (t.departments?.length ?? 0) > 1;
-  if (f === "review") return awaitingReview(t);
   return t.status === f;
 }
 
@@ -665,14 +660,11 @@ export function KanbanBoard({
                                   </span>
                                 )}
                                 {overdue && <span className="badge badge-overdue">Quá hạn</span>}
-                                {(t.overallStatus ?? t.status) === "done" &&
-                                  (t.approvedAt ? (
-                                    <span className="badge badge-done" title={t.approvedByName ? `Đã duyệt bởi ${t.approvedByName}` : "Đã duyệt"}>
-                                      <Check className="h-3 w-3" /> Đã duyệt
-                                    </span>
-                                  ) : (
-                                    <span className="badge badge-todo">Chờ duyệt</span>
-                                  ))}
+                                {(t.overallStatus ?? t.status) === "done" && t.approvedAt && (
+                                  <span className="badge badge-done" title={t.approvedByName ? `Đã duyệt bởi ${t.approvedByName}` : "Đã duyệt"}>
+                                    <Check className="h-3 w-3" /> Đã duyệt
+                                  </span>
+                                )}
                                 {(t.evidenceCount ?? 0) > 0 && (
                                   <span className="badge badge-done" title={`${t.evidenceCount} minh chứng`}>
                                     <Paperclip className="h-3 w-3" />
@@ -1051,8 +1043,9 @@ function TaskDetailDrawer({
             <div className="mt-2 flex flex-wrap gap-1.5">
               <StatusBadge status={task.status} />
               {overdue && <span className="badge badge-overdue">Quá hạn</span>}
-              {(task.overallStatus ?? task.status) === "done" &&
-                (task.approvedAt ? <span className="badge badge-done"><Check className="h-3 w-3" /> Đã duyệt</span> : <span className="badge badge-todo">Chờ duyệt</span>)}
+              {(task.overallStatus ?? task.status) === "done" && task.approvedAt && (
+                <span className="badge badge-done"><Check className="h-3 w-3" /> Đã duyệt</span>
+              )}
               {joint && !wholeViewer && task.overallStatus && task.overallStatus !== task.status && (
                 <span className="badge badge-neutral">Cả việc: {STATUS_META[task.overallStatus].label}</span>
               )}
@@ -1149,7 +1142,7 @@ function TaskDetailDrawer({
             </section>
           )}
 
-          {(task.overallStatus ?? task.status) === "done" && (
+          {(task.overallStatus ?? task.status) === "done" && (task.approvedAt || (viewer?.roles ?? []).some((r) => r.role === "bgd")) && (
             <ReviewPanel
               task={task}
               canReview={(viewer?.roles ?? []).some((r) => r.role === "bgd")}
@@ -1315,8 +1308,8 @@ function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boole
   }
 
   return (
-    <section className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm">
-      <p className="font-semibold text-[#B45309]">Chờ Giám đốc duyệt</p>
+    <section className="rounded-lg border border-line bg-background px-4 py-3 text-sm">
+      <p className="font-semibold text-ink">Xét duyệt hoàn thành</p>
       <p className="mt-0.5 text-[13px] text-muted">
         {(task.evidenceCount ?? 0) > 0 ? `Có ${task.evidenceCount} minh chứng ở mục bên dưới.` : "Chưa có minh chứng nào."}
       </p>
