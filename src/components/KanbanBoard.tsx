@@ -8,6 +8,7 @@ import { useMe } from "./MeProvider";
 import { deriveStatus, viewerStatus, deptProgress, isWholeBranchViewer } from "@/lib/task-status";
 import { MeetingFiles } from "./MeetingFiles";
 import { TaskEvidence } from "./TaskEvidence";
+import { LeadPicker, leadText } from "./LeadPicker";
 import { ModalShell } from "./ModalShell";
 import { can, type ModuleCode, type RoleCode } from "@/lib/rbac-config";
 import { PageHeader, StatusBadge, STATUS_META, PRIORITY_META, isOverdue, formatDate, formatDateTime } from "./ui";
@@ -144,6 +145,7 @@ export function KanbanBoard({
   const canCreate = myRoleCodes.some((r) => can(r, moduleCode, "create"));
   // Người chỉ có quyền xem (Quản trị, Ban Giám đốc) không đổi trạng thái được
   const canMove = myRoleCodes.some((r) => can(r, moduleCode, "update_status") || can(r, moduleCode, "create"));
+  const canAssign = myRoleCodes.some((r) => can(r, moduleCode, "assign"));
 
   const loadTasks = useCallback(() => {
     setLoading(true);
@@ -178,7 +180,7 @@ export function KanbanBoard({
     if (level === "department") return deptName(t.departmentId);
     if (!t.departments || t.departments.length === 0) return "";
     if (t.departments.length === 1) return t.departments[0].name;
-    return `${t.departments.length} phòng phối hợp: ${t.departments.map((d) => d.code).join(", ")}`;
+    return leadText(t.departments); // "Chủ trì: X · Phối hợp: Y, Z"
   }
 
   function cancelPress() {
@@ -818,6 +820,7 @@ export function KanbanBoard({
             onClose={closeTask}
             onChangeStatus={canMove ? (status) => updateStatus(shownTask.id, status) : undefined}
             onReviewed={loadTasks}
+            canAssign={canAssign}
             onEvidenceCount={(n) => setRawTasks((ts) => ts.map((t) => (t.id === shownTask.id && t.evidenceCount !== n ? { ...t, evidenceCount: n } : t)))}
           />
         )}
@@ -849,6 +852,7 @@ function CreateTaskModal({
   const [dueDate, setDueDate] = useState("");
   const [departmentId, setDepartmentId] = useState<number | "">("");
   const [departmentIds, setDepartmentIds] = useState<number[]>([]);
+  const [leadId, setLeadId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -864,7 +868,7 @@ function CreateTaskModal({
     setError(null);
     const body =
       level === "branch"
-        ? { level, title, description, priority, dueDate: dueDate || null, departmentIds }
+        ? { level, title, description, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId }
         : { level, title, description, priority, dueDate: dueDate || null, departmentId };
     const res = await fetch("/api/tasks", {
       method: "POST",
@@ -910,6 +914,16 @@ function CreateTaskModal({
                 </label>
               ))}
             </div>
+            {departmentIds.length > 1 && (
+              <div className="mt-2">
+                <LeadPicker
+                  id="ct-lead"
+                  depts={departmentIds.map((id) => departments.find((d) => d.id === id)!).filter(Boolean)}
+                  value={leadId}
+                  onChange={setLeadId}
+                />
+              </div>
+            )}
           </div>
         ) : (
           <div>
@@ -968,6 +982,7 @@ function TaskDetailDrawer({
   onChangeStatus,
   onEvidenceCount,
   onReviewed,
+  canAssign,
 }: {
   task: Task;
   deptName: (id: number | null) => string;
@@ -975,6 +990,7 @@ function TaskDetailDrawer({
   onChangeStatus?: (status: Task["status"]) => void;
   onEvidenceCount?: (n: number) => void;
   onReviewed?: () => void;
+  canAssign?: boolean;
 }) {
   const [comments, setComments] = useState<{ id: number; content: string; userName: string | null; createdAt: string }[]>([]);
   const [content, setContent] = useState("");
@@ -1017,6 +1033,17 @@ function TaskDetailDrawer({
     task.level === "department"
       ? [deptName(task.departmentId)].filter(Boolean)
       : (task.departments ?? []).map((d) => d.name);
+  const [leadSaving, setLeadSaving] = useState(false);
+  async function changeLead(id: number) {
+    setLeadSaving(true);
+    await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadDepartmentId: id }),
+    }).catch(() => null);
+    setLeadSaving(false);
+    onReviewed?.();
+  }
 
   return (
     <>
@@ -1092,9 +1119,12 @@ function TaskDetailDrawer({
                 Tiến độ từng phòng · {deptProgress(task)?.done}/{deptProgress(task)?.total} phòng xong
               </h3>
               <ul className="divide-y divide-line rounded-lg border border-line">
-                {(task.departments ?? []).map((d) => (
+                {(task.departments ?? []).map((d, i) => (
                   <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <span className="min-w-0 truncate text-ink" title={d.name}>
+                      <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${i === 0 ? "bg-violet-100 text-violet-700" : "bg-slate-100 text-muted"}`}>
+                        {i === 0 ? "Chủ trì" : "Phối hợp"}
+                      </span>
                       <b>{d.code}</b> <span className="text-muted">· {d.name}</span>
                     </span>
                     <StatusBadge status={d.status ?? "todo"} />
@@ -1102,6 +1132,11 @@ function TaskDetailDrawer({
                 ))}
               </ul>
               <p className="mt-1.5 text-xs text-muted">Việc chỉ chuyển sang Hoàn thành khi tất cả các phòng đã xong phần của mình.</p>
+              {canAssign && (
+                <div className={`mt-2 ${leadSaving ? "pointer-events-none opacity-60" : ""}`}>
+                  <LeadPicker id={`dr-lead-${task.id}`} depts={task.departments ?? []} value={task.departments?.[0]?.id} onChange={changeLead} compact />
+                </div>
+              )}
             </section>
           )}
 
@@ -1110,7 +1145,18 @@ function TaskDetailDrawer({
             <dl className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-lg bg-background p-4 text-sm sm:grid-cols-2">
               <div>
                 <dt className="flex items-center gap-1.5 text-xs text-muted"><Building2 className="h-3.5 w-3.5" /> Đơn vị</dt>
-                <dd className="mt-0.5 font-medium text-ink">{units.length ? units.join(", ") : "—"}</dd>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {joint ? (
+                    <>
+                      <span className="block"><span className="text-violet-700">Chủ trì:</span> {units[0]}</span>
+                      <span className="block font-normal"><span className="font-medium text-muted">Phối hợp:</span> {units.slice(1).join(", ")}</span>
+                    </>
+                  ) : units.length ? (
+                    units.join(", ")
+                  ) : (
+                    "—"
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="flex items-center gap-1.5 text-xs text-muted"><CalendarDays className="h-3.5 w-3.5" /> Hạn hoàn thành</dt>

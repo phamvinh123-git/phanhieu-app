@@ -155,6 +155,9 @@ export const taskDepartments = pgTable("task_departments", {
   status: taskStatusEnum("status").default("todo").notNull(),
   prevStatus: taskStatusEnum("prev_status"), // để "Mở lại" về đúng trạng thái trước của phòng
   statusUpdatedAt: timestamp("status_updated_at"),
+  // Rõ trách nhiệm: đúng 1 phòng CHỦ TRÌ, các phòng còn lại PHỐI HỢP.
+  // Dữ liệu cũ chưa đánh dấu: phòng được gắn đầu tiên (id nhỏ nhất) được coi là chủ trì.
+  isLead: boolean("is_lead").default(false).notNull(),
 });
 
 export const taskComments = pgTable("task_comments", {

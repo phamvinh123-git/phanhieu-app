@@ -263,11 +263,13 @@ export default function ReportsPage() {
   }, [filtered]);
 
   const loading = tasks === null;
-  const deptName = (t: Task) =>
-    deptIdsOf(t)
+  // Phòng chủ trì đứng đầu (API trả về theo thứ tự đó)
+  const deptName = (t: Task) => {
+    const codes = deptIdsOf(t)
       .map((id) => depts.find((d) => d.id === id)?.code)
-      .filter(Boolean)
-      .join(", ");
+      .filter(Boolean);
+    return codes.length > 1 ? `${codes[0]} (chủ trì), ${codes.slice(1).join(", ")}` : codes.join(", ");
+  };
 
   return (
     <div>

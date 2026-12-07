@@ -7,6 +7,7 @@ import { hasAction, resolveScope } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
 import { notifyAssigned } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
+import { setTaskLead } from "@/lib/task-lead";
 
 const LEVEL_MODULE: Record<string, ModuleCode> = {
   branch: "branch_tasks",
@@ -28,7 +29,8 @@ async function attachDepartments<T extends { id: number; level: string }>(rows: 
     })
     .from(taskDepartments)
     .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
-    .where(inArray(taskDepartments.taskId, ids));
+    .where(inArray(taskDepartments.taskId, ids))
+    .orderBy(desc(taskDepartments.isLead), taskDepartments.id); // phòng chủ trì luôn đứng đầu
 
   const byTask = new Map<number, D[]>();
   for (const l of links) {
@@ -135,6 +137,7 @@ export async function POST(req: NextRequest) {
         .values({ ...common, departmentId: null, meetingId: body.meetingId ? Number(body.meetingId) : null })
         .returning();
       await tx.insert(taskDepartments).values(departmentIds.map((departmentId) => ({ taskId: row.id, departmentId })));
+      await setTaskLead(tx, row.id, departmentIds, body.leadDepartmentId);
       return row;
     });
 

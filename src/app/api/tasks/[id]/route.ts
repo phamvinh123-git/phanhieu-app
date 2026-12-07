@@ -6,6 +6,7 @@ import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction, resolveScope, type ScopeFilter } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
 import { audit } from "@/lib/audit";
+import { setTaskLead } from "@/lib/task-lead";
 import { deleteEvidenceFile, evidenceFilesOfTasks } from "@/lib/evidence-files";
 import { notifyAssigned } from "@/lib/notifications";
 import { deriveStatus, STATUS_VN, type TaskStatus } from "@/lib/task-status";
@@ -23,7 +24,8 @@ async function taskDeptRows(taskId: number) {
     })
     .from(taskDepartments)
     .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
-    .where(eq(taskDepartments.taskId, taskId));
+    .where(eq(taskDepartments.taskId, taskId))
+    .orderBy(desc(taskDepartments.isLead), taskDepartments.id); // phòng chủ trì đứng đầu
 }
 const publicDepts = (rows: Awaited<ReturnType<typeof taskDeptRows>>) =>
   rows.map(({ id, code, name, status }) => ({ id, code, name, status }));
@@ -198,6 +200,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   // ---- Đổi phòng phụ trách (nhiệm vụ cấp Phân hiệu) — người có quyền giao việc ----
   let deptChange: { from: string[]; to: string[] } | null = null;
+  let leadChange: { from: string; to: string } | null = null;
+  const wantsLead = body.leadDepartmentId != null && task.level === "branch";
+  const leadBefore = wantsLead || Array.isArray(body.departmentIds) ? (await taskDeptRows(task.id))[0] : undefined;
   if (Array.isArray(body.departmentIds) && task.level === "branch" && hasAction(session, moduleCode, "assign")) {
     if (!(await inTaskScope(task, resolveScope(session, moduleCode, "assign")))) {
       return jsonError("Công việc ngoài phạm vi của bạn", 403);
@@ -224,6 +229,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           await tx.insert(taskDepartments).values(added.map((departmentId) => ({ taskId: task.id, departmentId })));
         }
       });
+      // Giữ phòng chủ trì cũ nếu vẫn còn trong danh sách (trừ khi chọn phòng chủ trì khác)
+      await setTaskLead(db, task.id, nextIds, wantsLead ? Number(body.leadDepartmentId) : leadBefore?.id);
       deptChange = { from: curIds.map(code), to: nextIds.map(code) };
       const overall = deriveStatus((await taskDeptRows(task.id)).map((d) => d.status));
       const current = (updates.status as TaskStatus | undefined) ?? task.status;
@@ -234,8 +241,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  // ---- Đổi phòng chủ trì (rõ trách nhiệm) — người có quyền giao việc ----
+  if (wantsLead) {
+    if (!hasAction(session, moduleCode, "assign") || !(await inTaskScope(task, resolveScope(session, moduleCode, "assign")))) {
+      return jsonError("Không có quyền đổi phòng chủ trì", 403);
+    }
+    const rowsNow = await taskDeptRows(task.id);
+    const target = rowsNow.find((d) => d.id === Number(body.leadDepartmentId));
+    if (!target) return jsonError("Phòng chủ trì phải là một trong các phòng được giao");
+    if (!deptChange) await setTaskLead(db, task.id, rowsNow.map((d) => d.id), target.id);
+    if (leadBefore?.id !== target.id) leadChange = { from: leadBefore?.code ?? "—", to: target.code };
+  }
+
+  if (Object.keys(updates).length === 0 && leadChange && !deptChange) {
+    await audit(session, "task.update", `Đổi phòng chủ trì "${task.title}": ${leadChange.from} → ${leadChange.to}`, { entityId: task.id });
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+    return NextResponse.json({ task: { ...row, departments: publicDepts(await taskDeptRows(task.id)) } });
+  }
+  if (Object.keys(updates).length === 0 && !deptChange && wantsLead) {
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+    return NextResponse.json({ task: { ...row, departments: publicDepts(await taskDeptRows(task.id)) } });
+  }
+
   if (Object.keys(updates).length === 0 && deptChange) {
-    await audit(session, "task.update", `Đổi phòng phụ trách "${task.title}": ${deptChange.from.join(", ")} → ${deptChange.to.join(", ")}`, {
+    await audit(session, "task.update", `Đổi phòng phụ trách "${task.title}": ${deptChange.from.join(", ")} → ${deptChange.to.join(", ")}${leadChange ? ` (chủ trì: ${leadChange.to})` : ""}`, {
       entityId: task.id,
       meta: { departments: deptChange },
     });
@@ -282,8 +311,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (updates.dueDate !== undefined && ymd(updates.dueDate) !== ymd(task.dueDate))
     changed.dueDate = { from: ymd(task.dueDate), to: ymd(updates.dueDate) };
   if (deptChange) changed.departments = { from: deptChange.from.join(", "), to: deptChange.to.join(", ") };
+  if (leadChange) changed.lead = leadChange;
   if (Object.keys(changed).length) {
-    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách" };
+    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách", lead: "phòng chủ trì" };
     await audit(session, "task.update", `Sửa ${Object.keys(changed).map((k) => FIELD_VN[k]).join(", ")} của "${row.title}"`, {
       entityId: task.id,
       meta: changed,

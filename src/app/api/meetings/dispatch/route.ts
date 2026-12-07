@@ -6,12 +6,14 @@ import { hasAction } from "@/lib/permissions";
 import { notifyBranchTasksAssigned } from "@/lib/email";
 import { notifyAssigned } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
+import { setTaskLead } from "@/lib/task-lead";
 
 type IncomingTask = {
   title: string;
   departmentIds: number[];
   priority?: "low" | "normal" | "high" | "urgent";
   dueDate?: string | null;
+  leadDepartmentId?: number | null; // phòng chủ trì (mặc định: phòng đầu tiên)
 };
 
 /**
@@ -74,6 +76,7 @@ export async function POST(req: NextRequest) {
 
       const deptIds = [...new Set(t.departmentIds.map(Number))];
       await tx.insert(taskDepartments).values(deptIds.map((departmentId) => ({ taskId: row.id, departmentId })));
+      await setTaskLead(tx, row.id, deptIds, t.leadDepartmentId);
 
       createdTasks.push({ ...row, departmentIds: deptIds });
     }

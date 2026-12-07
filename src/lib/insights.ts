@@ -1,4 +1,4 @@
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, desc, eq, inArray, max } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, meetings, taskComments, taskDepartments, taskStatusHistory, tasks } from "@/db/schema";
 import type { SessionPayload } from "./auth";
@@ -65,7 +65,7 @@ export async function loadScopedTasks(session: SessionPayload, opts: { meetingId
       .from(taskDepartments)
       .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
       .where(inArray(taskDepartments.taskId, ids))
-      .orderBy(taskDepartments.id),
+      .orderBy(desc(taskDepartments.isLead), taskDepartments.id), // phòng chủ trì đứng đầu
     db
       .select({ taskId: taskComments.taskId, at: max(taskComments.createdAt) })
       .from(taskComments)

@@ -24,6 +24,7 @@ import {
 import Link from "next/link";
 import { MeetingFiles, uploadMeetingFiles, FILE_ACCEPT, formatSize } from "@/components/MeetingFiles";
 import { useMe } from "@/components/MeProvider";
+import { LeadPicker } from "@/components/LeadPicker";
 import { ModalShell } from "@/components/ModalShell";
 import { can, type RoleCode } from "@/lib/rbac-config";
 import { PageHeader, EmptyState, formatDate } from "@/components/ui";
@@ -362,7 +363,12 @@ type ExtractedRow = {
   autoDue: boolean; // hạn do hệ thống tự nhận diện
   source: "tag" | "mention" | "section";
   section?: string;
+  leadId?: number; // phòng chủ trì (mặc định phòng đầu tiên)
 };
+
+/** Phòng chủ trì thực tế của một dòng: phòng đã chọn nếu còn trong danh sách, nếu không thì phòng đầu tiên */
+const effectiveLead = (r: { leadId?: number; departmentIds: number[] }) =>
+  r.leadId && r.departmentIds.includes(r.leadId) ? r.leadId : r.departmentIds[0];
 
 type SkippedLine = { line: string; reason: "no_tag" | "unmatched_codes" | "report"; unmatchedCodes?: string[] };
 
@@ -469,6 +475,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
         tasks: rows.map((r) => ({
           title: r.title,
           departmentIds: r.departmentIds,
+          leadDepartmentId: effectiveLead(r),
           priority: r.priority,
           dueDate: r.dueDate || null,
         })),
@@ -493,8 +500,6 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
     setSending(false);
     onDone();
   }
-
-  const deptName = (id: number) => departments.find((d) => d.id === id)?.name ?? "";
 
   return (
     <ModalShell onClose={onClose} maxWidth="max-w-2xl">
@@ -760,9 +765,15 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                       )}
                     </AnimatePresence>
                     {r.departmentIds.length > 1 && (
-                      <p className="mt-1.5 text-xs text-violet-600">
-                        Liên phòng: {r.departmentIds.map(deptName).join(" + ")}
-                      </p>
+                      <div className="mt-1.5">
+                        <LeadPicker
+                          id={`lead-${r.key}`}
+                          depts={r.departmentIds.map((id) => departments.find((d) => d.id === id)!).filter(Boolean)}
+                          value={effectiveLead(r)}
+                          onChange={(id) => updateRow(r.key, { leadId: id })}
+                          compact
+                        />
+                      </div>
                     )}
                   </motion.div>
                 ))}
@@ -825,7 +836,8 @@ type EditRow = {
   dueDate: string;
   status?: "todo" | "in_progress" | "done";
   deleted?: boolean;
-  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string };
+  leadId?: number;
+  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number };
 };
 
 const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
@@ -854,6 +866,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
           const base = {
             title: x.title,
             departmentIds: (x.departments ?? []).map((d) => d.id),
+            leadId: x.departments?.[0]?.id, // API trả phòng chủ trì đứng đầu
             priority: x.priority,
             dueDate: ymdVN(x.dueDate),
           };
@@ -884,7 +897,8 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
     (r.title.trim() !== r.orig.title ||
       r.priority !== r.orig.priority ||
       r.dueDate !== r.orig.dueDate ||
-      !sameIds(r.departmentIds, r.orig.departmentIds));
+      !sameIds(r.departmentIds, r.orig.departmentIds) ||
+      (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig.leadId));
 
   const live = (rows ?? []).filter((r) => !r.deleted);
   const pending = {
@@ -913,6 +927,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
         if (r.priority !== r.orig!.priority) body.priority = r.priority;
         if (r.dueDate !== r.orig!.dueDate) body.dueDate = r.dueDate || null;
         if (!sameIds(r.departmentIds, r.orig!.departmentIds)) body.departmentIds = r.departmentIds;
+        if (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig!.leadId) body.leadDepartmentId = effectiveLead(r);
         await call(`/api/tasks/${r.id}`, { method: "PATCH", body: JSON.stringify(body) }, name);
       } else if (!r.id && !r.deleted) {
         await call(
@@ -923,6 +938,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
               level: "branch",
               title: r.title.trim(),
               departmentIds: r.departmentIds,
+              leadDepartmentId: effectiveLead(r),
               priority: r.priority,
               dueDate: r.dueDate || null,
               meetingId: meeting.id,
@@ -1013,6 +1029,17 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
                         </button>
                       ))}
                     </div>
+                    {r.departmentIds.length > 1 && (
+                      <div className="mb-2">
+                        <LeadPicker
+                          id={`elead-${r.key}`}
+                          depts={r.departmentIds.map((id) => departments.find((d) => d.id === id)!).filter(Boolean)}
+                          value={effectiveLead(r)}
+                          onChange={(id) => update(r.key, { leadId: id })}
+                          compact
+                        />
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         value={r.priority}
