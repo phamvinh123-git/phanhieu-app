@@ -5,7 +5,7 @@ import { ClipboardList, CheckCircle2, Loader, AlertTriangle, CircleDashed, X, Do
 import { DEPARTMENT_KANBAN_ENABLED } from "@/lib/rbac-config";
 import { useMe } from "@/components/MeProvider";
 import { viewerStatus } from "@/lib/task-status";
-import { PageHeader, KpiCard, EmptyState, STATUS_META, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
+import { PageHeader, KpiCard, EmptyState, isOverdue, formatDate, type TaskStatus } from "@/components/ui";
 
 type Level = "branch" | "department";
 type Dept = { id: number; name: string; code: string; status?: TaskStatus };
@@ -26,7 +26,7 @@ type DeptRow = { id: number; code: string; name: string; total: number; todo: nu
 type DeptSortKey = "name" | "total" | "todo" | "inProgress" | "done" | "overdue" | "multi" | "rate";
 const DEPT_COLS: { key: DeptSortKey; label: string }[] = [
   { key: "name", label: "Đơn vị" },
-  { key: "total", label: "Được giao" },
+  { key: "total", label: "Số việc" },
   { key: "todo", label: "Cần làm" },
   { key: "inProgress", label: "Đang làm" },
   { key: "done", label: "Hoàn thành" },
@@ -245,19 +245,6 @@ export default function ReportsPage() {
 
   const stats = useMemo(() => {
     const overdue = filtered.filter(isOverdue).sort((a, b) => daysLate(b) - daysLate(a));
-    // Theo đơn vị — một nhiệm vụ liên phòng được tính cho từng phòng liên quan
-    const byDept = new Map<number, { total: number; done: number; inProgress: number; overdue: number }>();
-    for (const t of filtered) {
-      for (const id of deptIdsOf(t)) {
-        const e = byDept.get(id) ?? { total: 0, done: 0, inProgress: 0, overdue: 0 };
-        const ds = deptStatusOf(t, id);
-        e.total++;
-        if (ds === "done") e.done++;
-        if (ds === "in_progress") e.inProgress++;
-        if (isOverdue({ status: ds, dueDate: t.dueDate })) e.overdue++;
-        byDept.set(id, e);
-      }
-    }
     return {
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
@@ -266,13 +253,8 @@ export default function ReportsPage() {
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
       todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
-      // Trưởng phòng chỉ thấy (các) phòng của mình — không liệt kê phòng phối hợp với số liệu không đầy đủ
-      byDept: [...byDept.entries()]
-        .filter(([id]) => !ownDeptIds || ownDeptIds.has(id))
-        .map(([id, v]) => ({ id, name: depts.find((d) => d.id === id)?.name ?? "Chưa xác định", ...v }))
-        .sort((a, b) => b.total - a.total),
     };
-  }, [filtered, depts, ownDeptIds]);
+  }, [filtered]);
 
   const loading = tasks === null;
   const deptName = (t: Task) =>
@@ -371,7 +353,11 @@ export default function ReportsPage() {
           value={loading ? "–" : stats.inProgress}
           icon={Loader}
           tone="progress"
-          hint={stats.total ? `${Math.round((stats.inProgress / stats.total) * 100)}% tổng số` : undefined}
+          hint={
+            stats.total
+              ? `${Math.round((stats.inProgress / stats.total) * 100)}% tổng số${!ownDeptIds && stats.partialJoint ? ` · ${stats.partialJoint} việc liên phòng còn phòng chưa xong` : ""}`
+              : undefined
+          }
         />
         <KpiCard
           label="Hoàn thành"
@@ -390,15 +376,6 @@ export default function ReportsPage() {
           />
         </div>
       </div>
-      {!loading && !ownDeptIds && stats.partialJoint > 0 && (
-        <p className="mt-2 flex items-start gap-1.5 text-[12.5px] leading-snug text-muted">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            Ô <b className="text-ink">Hoàn thành</b> đếm theo <b className="text-ink">cả việc</b>: việc liên phòng chỉ tính xong khi <b className="text-ink">mọi phòng</b> đều xong.
-            Hiện có <b className="text-ink">{stats.partialJoint}</b> việc liên phòng đã có phòng làm xong phần mình nhưng còn phòng chưa xong — các phần đó vẫn được tính ở bảng theo từng phòng bên dưới.
-          </span>
-        </p>
-      )}
 
       {/* Bảng thống kê theo từng phòng */}
       <section className="todo-card mt-5 overflow-hidden">
@@ -406,14 +383,14 @@ export default function ReportsPage() {
           <div className="flex items-center gap-2">
             <Table2 className="h-[18px] w-[18px] text-red-700" />
             <div>
-              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của từng phòng <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-                <><b className="text-ink">Được giao</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
-                <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Được giao.</>,
+              <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">{ownDeptIds ? "Tiến độ của phòng" : "Tiến độ của từng phòng"} <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
+                <><b className="text-ink">Số việc</b>: số việc phòng nhận, kể cả việc phối hợp với phòng khác.</>,
+                <><b className="text-ink">Cần làm · Đang làm · Hoàn thành</b>: số việc theo trạng thái; ba cột này cộng lại bằng Số việc.</>,
                 <><b className="text-ink">Quá hạn</b>: việc đã qua hạn mà chưa hoàn thành (nằm trong Cần làm hoặc Đang làm).</>,
-                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Tỉ lệ HT</b> = Hoàn thành ÷ Được giao.</>,
-                <>Một việc liên phòng được tính cho <b className="text-ink">mỗi</b> phòng tham gia, nên dòng Tổng ({deptTable.sum.total}) có thể lớn hơn số việc thực tế ({deptTable.distinct}).</>,
+                <><b className="text-ink">Liên phòng</b>: số việc phòng làm chung với phòng khác. <b className="text-ink">Tỉ lệ HT</b> = Hoàn thành ÷ Số việc.</>,
                 <>Bấm tiêu đề cột để sắp xếp; bấm vào một phòng để lọc cả trang theo phòng đó.</>,
               ]} /></h2>
+              <p className="mt-0.5 text-[12.5px] text-muted">Mỗi phòng tính phần việc của mình — việc làm chung với phòng khác vẫn tính cho từng phòng.</p>
             </div>
           </div>
           <button onClick={exportDeptCsv} disabled={loading} className="btn btn-secondary btn-sm">
@@ -463,13 +440,6 @@ export default function ReportsPage() {
                 </li>
               );
             })}
-            <li className="flex items-baseline justify-between bg-slate-50 px-5 py-3 text-[13px]">
-              <span className="font-semibold text-ink">Tổng</span>
-              <span className="tabular-nums text-muted">
-                <b className="text-ink">{deptTable.sum.total}</b> lượt giao · <span className="text-overdue">{deptTable.sum.overdue} quá hạn</span> ·{" "}
-                {deptTable.sum.total ? Math.round((deptTable.sum.done / deptTable.sum.total) * 100) : 0}% xong
-              </span>
-            </li>
           </ul>
           <div className="thin-scrollbar hidden overflow-x-auto sm:block">
             <table className="data-table min-w-[760px]">
@@ -533,20 +503,6 @@ export default function ReportsPage() {
                   );
                 })}
               </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-line bg-slate-50 font-semibold">
-                  <td className="sticky left-0 z-[1] bg-slate-50 text-ink">Tổng</td>
-                  <td className="text-right tabular-nums text-ink">{deptTable.sum.total}</td>
-                  <td className="text-right tabular-nums">{deptTable.sum.todo}</td>
-                  <td className="text-right tabular-nums text-progress">{deptTable.sum.inProgress}</td>
-                  <td className="text-right tabular-nums text-done">{deptTable.sum.done}</td>
-                  <td className="text-right tabular-nums text-overdue">{deptTable.sum.overdue}</td>
-                  <td className="text-right tabular-nums">{deptTable.sum.multi}</td>
-                  <td className="text-right tabular-nums text-ink">
-                    {deptTable.sum.total ? Math.round((deptTable.sum.done / deptTable.sum.total) * 100) : 0}%
-                  </td>
-                </tr>
-              </tfoot>
             </table>
 
           </div>
@@ -561,52 +517,6 @@ export default function ReportsPage() {
         loading={loading}
         scopeNote={ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>}
       />
-      <div className="mt-5">
-        {/* Theo đơn vị */}
-        <section className="todo-card p-5">
-          <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-              <><b className="text-ink">x/y việc của phòng đã xong</b>: phòng đã làm xong <b className="text-ink">phần của mình</b> ở x việc trên tổng y việc được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
-              <>Vì vậy số ở đây có thể lớn hơn ô <b className="text-ink">Hoàn thành</b> phía trên: ô đó chỉ đếm việc mà <b className="text-ink">tất cả</b> các phòng tham gia đều đã xong.</>,
-              <>Thanh màu: xanh lá = đã hoàn thành, xanh dương = đang thực hiện, phần xám còn lại = chưa bắt đầu.</>,
-              ownDeptIds
-                ? <>Tài khoản Trưởng phòng chỉ thấy phòng của mình; số liệu các phòng khác xem ở tài khoản lãnh đạo.</>
-                : <>Việc liên phòng được tính cho mỗi phòng tham gia, nên một việc có thể xuất hiện ở nhiều phòng.</>,
-            ]} /></h2>
-          {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
-          ) : stats.byDept.length === 0 ? (
-            <EmptyState title="Chưa có dữ liệu" />
-          ) : (
-            <ul className="space-y-3.5">
-              {stats.byDept.map((d) => {
-                const pct = Math.round((d.done / d.total) * 100);
-                return (
-                  <li key={d.id}>
-                    <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
-                      <span className="min-w-0 truncate font-medium text-ink">{d.name}</span>
-                      <span className="shrink-0 tabular-nums text-muted">
-                        {d.done}/{d.total} việc của phòng đã xong
-                        {d.overdue > 0 && <span className="ml-1.5 font-medium text-overdue">· {d.overdue} quá hạn</span>}
-                      </span>
-                    </div>
-                    <div className="flex h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full bg-done" style={{ width: `${pct}%` }} />
-                      <div className="h-full bg-progress" style={{ width: `${(d.inProgress / d.total) * 100}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
-              <li className="flex gap-4 pt-1 text-xs text-muted">
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-done" /> {STATUS_META.done.label}</span>
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-progress" /> {STATUS_META.in_progress.label}</span>
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-200" /> Cần làm</span>
-              </li>
-            </ul>
-          )}
-
-        </section>
-      </div>
-
       {/* Danh sách quá hạn */}
       <section className="todo-card mt-5 overflow-hidden">
         <div className="flex items-center gap-2 px-5 py-4">
