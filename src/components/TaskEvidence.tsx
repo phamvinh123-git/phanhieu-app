@@ -17,6 +17,8 @@ type Evidence = {
 };
 
 const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp";
+const MAX_FILE = 20 * 1024 * 1024; // mỗi file
+const ALLOWED_EXT = ACCEPT.split(",");
 const MAX_TOTAL = 24 * 1024 * 1024; // giới hạn mỗi lần gửi (máy chủ nhận tối đa 25 MB / lần)
 
 /** Mục "Minh chứng" trong khung chi tiết công việc: ghi chú + file đính kèm (biên bản, ảnh, văn bản…). */
@@ -58,7 +60,19 @@ export function TaskEvidence({
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
-    const picked = Array.from(list); // chép ra trước khi xoá giá trị ô chọn file (FileList là đối tượng "sống")
+    const all = Array.from(list); // chép ra trước khi xoá giá trị ô chọn file (FileList là đối tượng "sống")
+    const ext = (f: File) => (f.name.match(/\.[^.]+$/)?.[0] ?? "").toLowerCase();
+    const empty = all.filter((f) => f.size === 0);
+    const badType = all.filter((f) => f.size > 0 && !ALLOWED_EXT.includes(ext(f)));
+    const tooBig = all.filter((f) => f.size > MAX_FILE && ALLOWED_EXT.includes(ext(f)));
+    const picked = all.filter((f) => f.size > 0 && f.size <= MAX_FILE && ALLOWED_EXT.includes(ext(f)));
+    const room = 10 - files.length;
+    const msgs: string[] = [];
+    if (empty.length) msgs.push(`Bỏ qua file rỗng: ${empty.map((f) => f.name).join(", ")}.`);
+    if (badType.length) msgs.push(`Không nhận loại file: ${badType.map((f) => f.name).join(", ")} (chỉ PDF, Word, Excel, PowerPoint, ảnh).`);
+    if (tooBig.length) msgs.push(`File quá 20 MB: ${tooBig.map((f) => f.name).join(", ")}.`);
+    if (picked.length > room) msgs.push(`Mỗi lần nộp tối đa 10 file — đã bỏ ${picked.length - room} file thừa.`);
+    setError(msgs.length ? msgs.join(" ") : null);
     setFiles((f) => [...f, ...picked].slice(0, 10));
     if (inputRef.current) inputRef.current.value = "";
   }
@@ -137,7 +151,7 @@ export function TaskEvidence({
             </button>
             <span className="text-xs text-muted">PDF, Word, Excel, PowerPoint, ảnh · tối đa 10 file</span>
             <div className="ml-auto flex gap-2">
-              <button type="button" onClick={() => { setOpen(false); setError(null); }} className="btn btn-secondary btn-sm" disabled={busy}>
+              <button type="button" onClick={() => { setOpen(false); setError(null); setFiles([]); setNote(""); }} className="btn btn-secondary btn-sm" disabled={busy}>
                 Huỷ
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={busy || (!note.trim() && files.length === 0)}>

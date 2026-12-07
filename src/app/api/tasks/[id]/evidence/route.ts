@@ -59,7 +59,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const form = await req.formData().catch(() => null);
   const note = (form?.get("note") ?? "").toString().trim().slice(0, 5000);
-  const files = (form?.getAll("file") ?? []).filter((f): f is File => f instanceof File && f.size > 0);
+  const files = (form?.getAll("file") ?? []).filter((f): f is File => f instanceof File && !!f.name);
   if (!note && files.length === 0) return jsonError("Nhập ghi chú hoặc chọn ít nhất 1 file");
   if (files.length > EVIDENCE_MAX_FILES) return jsonError(`Mỗi lần nộp tối đa ${EVIDENCE_MAX_FILES} file`);
 
