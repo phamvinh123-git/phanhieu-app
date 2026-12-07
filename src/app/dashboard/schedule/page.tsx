@@ -126,11 +126,6 @@ export default function SchedulePage() {
     <div>
       <PageHeader
         title="Lịch làm việc Ban Giám đốc"
-        description={
-          data?.deputiesOnly
-            ? "Lịch của các Phó Giám đốc — để tránh chồng chéo công việc"
-            : "Lịch công khai giữa Giám đốc và các Phó Giám đốc để tránh chồng chéo công việc"
-        }
         actions={
           <>
             <button onClick={() => window.print()} className="btn btn-secondary print:hidden">
