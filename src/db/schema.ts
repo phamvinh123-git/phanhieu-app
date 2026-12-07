@@ -177,6 +177,35 @@ export const taskStatusHistory = pgTable("task_status_history", {
 
 // File biên bản gốc đính kèm (PDF, Word, ảnh scan) — lưu trên ổ đĩa máy chủ
 // (thư mục UPLOAD_DIR), bảng này chỉ giữ thông tin file.
+// Minh chứng của nhiệm vụ: ghi chú + file đính kèm (biên bản, ảnh, văn bản…)
+export const taskEvidence = pgTable(
+  "task_evidence",
+  {
+    id: serial("id").primaryKey(),
+    taskId: integer("task_id")
+      .references(() => tasks.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    // Phòng của người nộp (nếu thuộc một phòng tham gia việc) — để biết minh chứng của phòng nào
+    departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("task_evidence_task_idx").on(t.taskId)]
+);
+
+export const taskEvidenceFiles = pgTable("task_evidence_files", {
+  id: serial("id").primaryKey(),
+  evidenceId: integer("evidence_id")
+    .references(() => taskEvidence.id, { onDelete: "cascade" })
+    .notNull(),
+  originalName: text("original_name").notNull(),
+  storedName: varchar("stored_name", { length: 120 }).notNull().unique(),
+  mimeType: varchar("mime_type", { length: 120 }).notNull(),
+  size: integer("size").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const meetingFiles = pgTable("meeting_files", {
   id: serial("id").primaryKey(),
   meetingId: integer("meeting_id")

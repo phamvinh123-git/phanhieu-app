@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { tasks, taskDepartments, departments } from "@/db/schema";
-import { and, eq, inArray, desc } from "drizzle-orm";
+import { tasks, taskDepartments, departments, taskEvidence } from "@/db/schema";
+import { and, eq, inArray, desc, sql } from "drizzle-orm";
 import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction, resolveScope } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
@@ -16,7 +16,7 @@ const LEVEL_MODULE: Record<string, ModuleCode> = {
 /** Gắn danh sách Phòng (id + code + name + trạng thái phần việc của phòng) cho từng nhiệm vụ cấp Phân Hiệu. */
 async function attachDepartments<T extends { id: number; level: string }>(rows: T[]) {
   type D = { id: number; code: string; name: string; status: "todo" | "in_progress" | "done" };
-  if (rows.length === 0) return rows.map((r) => ({ ...r, departments: [] as D[] }));
+  if (rows.length === 0) return rows.map((r) => ({ ...r, departments: [] as D[], evidenceCount: 0 }));
   const ids = rows.map((r) => r.id);
   const links = await db
     .select({
@@ -34,7 +34,14 @@ async function attachDepartments<T extends { id: number; level: string }>(rows: 
   for (const l of links) {
     byTask.set(l.taskId, [...(byTask.get(l.taskId) ?? []), { id: l.id, code: l.code, name: l.name, status: l.status }]);
   }
-  return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [] }));
+  // Số lần nộp minh chứng của từng việc (hiện biểu tượng kẹp giấy trên thẻ)
+  const ev = await db
+    .select({ taskId: taskEvidence.taskId, n: sql<number>`count(*)::int` })
+    .from(taskEvidence)
+    .where(inArray(taskEvidence.taskId, ids))
+    .groupBy(taskEvidence.taskId);
+  const evBy = new Map(ev.map((e) => [e.taskId, e.n]));
+  return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [], evidenceCount: evBy.get(r.id) ?? 0 }));
 }
 
 export async function GET(req: NextRequest) {

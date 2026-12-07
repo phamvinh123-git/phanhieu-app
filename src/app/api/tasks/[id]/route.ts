@@ -6,6 +6,7 @@ import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction, resolveScope, type ScopeFilter } from "@/lib/permissions";
 import type { ModuleCode } from "@/lib/rbac-config";
 import { audit } from "@/lib/audit";
+import { deleteEvidenceFile, evidenceFilesOfTasks } from "@/lib/evidence-files";
 import { notifyAssigned } from "@/lib/notifications";
 import { deriveStatus, STATUS_VN, type TaskStatus } from "@/lib/task-status";
 
@@ -304,7 +305,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const codes = deptIds.length
     ? (await db.select().from(departments).where(inArray(departments.id, deptIds))).map((d) => d.code)
     : [];
-  await db.delete(tasks).where(eq(tasks.id, task.id));
+  const evidenceFiles = await evidenceFilesOfTasks([task.id]);
+  await db.delete(tasks).where(eq(tasks.id, task.id)); // minh chứng xoá theo (cascade)
+  await Promise.all(evidenceFiles.map(deleteEvidenceFile));
   await audit(session, "task.delete", `Xoá công việc "${task.title}"${codes.length ? ` (${codes.join(", ")})` : ""}`, {
     entityId: task.id,
     meta: { meetingId: task.meetingId, status: task.status },

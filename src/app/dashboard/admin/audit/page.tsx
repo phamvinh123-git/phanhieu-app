@@ -51,7 +51,7 @@ const ENTITY_META: Record<string, { label: string; icon: React.ComponentType<{ c
   schedule: { label: "Lịch làm việc", icon: CalendarDays, cls: "bg-rose-50 text-rose-700 ring-rose-200" },
   system: { label: "Hệ thống", icon: Server, cls: "bg-slate-100 text-slate-700 ring-slate-200" },
 };
-const DANGER = new Set(["meeting.delete", "task.delete", "auth.login_failed", "user.lock", "user.auto_lock", "system.reset_work_data", "meeting.file_delete"]);
+const DANGER = new Set(["meeting.delete", "task.delete", "auth.login_failed", "user.lock", "user.auto_lock", "system.reset_work_data", "meeting.file_delete", "task.evidence_delete"]);
 
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 function shiftDays(ymd: string, n: number) {

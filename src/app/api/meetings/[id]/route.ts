@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { hasAction } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
+import { deleteEvidenceFile, evidenceFilesOfTasks } from "@/lib/evidence-files";
 import { deleteMeetingFile } from "@/lib/meeting-files";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -48,12 +49,15 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   }
 
   const files = await db.select().from(meetingFiles).where(eq(meetingFiles.meetingId, meeting.id));
+  const taskIds = (await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.meetingId, meeting.id))).map((t) => t.id);
+  const evidenceFiles = await evidenceFilesOfTasks(taskIds);
   const deleted = await db.transaction(async (tx) => {
     const t = await tx.delete(tasks).where(eq(tasks.meetingId, meeting.id)).returning({ id: tasks.id });
     await tx.delete(meetings).where(eq(meetings.id, meeting.id)); // file đính kèm xoá theo (cascade)
     return t.length;
   });
   await Promise.all(files.map((f) => deleteMeetingFile(f.storedName)));
+  await Promise.all(evidenceFiles.map(deleteEvidenceFile));
 
   await audit(
     session,

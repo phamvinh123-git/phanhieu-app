@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal } from "lucide-react";
+import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal, Paperclip } from "lucide-react";
 import { useMe } from "./MeProvider";
 import { deriveStatus, viewerStatus, deptProgress, isWholeBranchViewer } from "@/lib/task-status";
 import { MeetingFiles } from "./MeetingFiles";
+import { TaskEvidence } from "./TaskEvidence";
 import { ModalShell } from "./ModalShell";
 import { can, type ModuleCode, type RoleCode } from "@/lib/rbac-config";
 import { PageHeader, StatusBadge, STATUS_META, PRIORITY_META, isOverdue, formatDate, formatDateTime } from "./ui";
@@ -30,6 +31,7 @@ type Task = {
   meetingId: number | null;
   createdAt: string;
   overallStatus?: "todo" | "in_progress" | "done"; // trạng thái chung của cả việc (status = trạng thái người xem thấy)
+  evidenceCount?: number; // số lần nộp minh chứng
 };
 
 type Meeting = { id: number; title: string; meetingDate: string };
@@ -656,6 +658,12 @@ export function KanbanBoard({
                                   </span>
                                 )}
                                 {overdue && <span className="badge badge-overdue">Quá hạn</span>}
+                                {(t.evidenceCount ?? 0) > 0 && (
+                                  <span className="badge badge-done" title={`${t.evidenceCount} minh chứng`}>
+                                    <Paperclip className="h-3 w-3" />
+                                    {t.evidenceCount} minh chứng
+                                  </span>
+                                )}
                                 {(() => {
                                   const pg = deptProgress(t);
                                   return pg ? (
@@ -802,6 +810,7 @@ export function KanbanBoard({
             deptName={deptName}
             onClose={closeTask}
             onChangeStatus={canMove ? (status) => updateStatus(shownTask.id, status) : undefined}
+            onEvidenceCount={(n) => setRawTasks((ts) => ts.map((t) => (t.id === shownTask.id && t.evidenceCount !== n ? { ...t, evidenceCount: n } : t)))}
           />
         )}
       </AnimatePresence>
@@ -949,11 +958,13 @@ function TaskDetailDrawer({
   deptName,
   onClose,
   onChangeStatus,
+  onEvidenceCount,
 }: {
   task: Task;
   deptName: (id: number | null) => string;
   onClose: () => void;
   onChangeStatus?: (status: Task["status"]) => void;
+  onEvidenceCount?: (n: number) => void;
 }) {
   const [comments, setComments] = useState<{ id: number; content: string; userName: string | null; createdAt: string }[]>([]);
   const [content, setContent] = useState("");
@@ -1117,6 +1128,14 @@ function TaskDetailDrawer({
               <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{task.description}</p>
             </section>
           )}
+
+          <TaskEvidence
+            taskId={task.id}
+            canAdd={!viewOnly}
+            myUserId={viewer?.user?.id}
+            privileged={(viewer?.roles ?? []).some((r) => r.role === "admin" || r.role === "tkph")}
+            onCountChange={onEvidenceCount}
+          />
 
           <section>
             <h3 className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-muted">
