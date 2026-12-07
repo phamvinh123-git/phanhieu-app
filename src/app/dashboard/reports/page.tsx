@@ -258,22 +258,11 @@ export default function ReportsPage() {
         byDept.set(id, e);
       }
     }
-    // Tổng hợp theo tháng giao việc (giờ VN): tháng đó đề ra bao nhiêu việc, đã hoàn thành bao nhiêu
-    const monthKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso)).slice(0, 7);
-    const byMonth = new Map<string, { total: number; done: number }>();
-    for (const t of filtered) {
-      const k = monthKey(t.createdAt);
-      const e = byMonth.get(k) ?? { total: 0, done: 0 };
-      e.total++;
-      if (t.status === "done") e.done++;
-      byMonth.set(k, e);
-    }
-    const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-12);
     return {
-      months,
-      monthMax: Math.max(1, ...months.map(([, v]) => v.total)),
       total: filtered.length,
       done: filtered.filter((t) => t.status === "done").length,
+      // Việc liên phòng: đã có phòng xong phần mình nhưng chưa phải tất cả phòng → cả việc chưa tính là Hoàn thành
+      partialJoint: filtered.filter((t) => t.status !== "done" && (t.departments?.length ?? 0) > 1 && t.departments!.some((d) => d.status === "done")).length,
       inProgress: filtered.filter((t) => t.status === "in_progress").length,
       todo: filtered.filter((t) => t.status === "todo").length,
       overdue,
@@ -401,6 +390,15 @@ export default function ReportsPage() {
           />
         </div>
       </div>
+      {!loading && !ownDeptIds && stats.partialJoint > 0 && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12.5px] leading-snug text-muted">
+          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            Ô <b className="text-ink">Hoàn thành</b> đếm theo <b className="text-ink">cả việc</b>: việc liên phòng chỉ tính xong khi <b className="text-ink">mọi phòng</b> đều xong.
+            Hiện có <b className="text-ink">{stats.partialJoint}</b> việc liên phòng đã có phòng làm xong phần mình nhưng còn phòng chưa xong — các phần đó vẫn được tính ở bảng theo từng phòng bên dưới.
+          </span>
+        </p>
+      )}
 
       {/* Bảng thống kê theo từng phòng */}
       <section className="todo-card mt-5 overflow-hidden">
@@ -557,89 +555,18 @@ export default function ReportsPage() {
         )}
       </section>
 
-      {/* Tổng hợp theo tháng: mỗi tháng đề ra bao nhiêu việc, hoàn thành bao nhiêu */}
-      <section className="todo-card mt-5 p-5">
-        <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">
-          Tổng hợp theo tháng{" "}
-          <InfoTip
-            items={[
-              ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-              <><b className="text-ink">Đề ra</b>: số việc được giao trong tháng đó (theo ngày giao việc).</>,
-              <><b className="text-ink">Hoàn thành</b>: trong số việc đề ra của tháng đó, bao nhiêu việc đã xong; phần trăm = Hoàn thành ÷ Đề ra.</>,
-              <>Dòng <b className="text-ink">Tổng hợp chung</b> cộng tất cả các tháng đang hiển thị (tối đa 12 tháng gần nhất), theo bộ lọc phía trên.</>,
-            ]}
-          />
-        </h2>
-        <div className="mb-4 mt-1 flex flex-wrap gap-4 text-xs text-muted">
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#94A3B8]" /> Đề ra</span>
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> Hoàn thành</span>
-        </div>
-        {loading ? (
-          <div className="h-48 animate-pulse rounded-lg bg-slate-100" />
-        ) : stats.months.length === 0 ? (
-          <EmptyState title="Chưa có công việc" />
-        ) : (
-          <>
-            <div
-              className="thin-scrollbar overflow-x-auto"
-              ref={(el) => {
-                // Điện thoại: tự cuộn tới tháng mới nhất (bên phải)
-                if (el) el.scrollLeft = el.scrollWidth;
-              }}
-            >
-              <div className="flex min-w-full">
-                {stats.months.map(([m, v]) => (
-                  <div key={m} className="flex min-w-[112px] flex-1 flex-col">
-                    <div className="flex items-end justify-center gap-1.5 border-b border-line" style={{ height: 210 }}>
-                      {[
-                        { n: v.total, cls: "bg-[#94A3B8]", label: "Đề ra" },
-                        { n: v.done, cls: "bg-done", label: "Hoàn thành" },
-                      ].map((bar) => (
-                        <div key={bar.label} className="flex h-full w-8 flex-col items-center justify-end" title={`${bar.label}: ${bar.n} việc`}>
-                          <span className="mb-1 text-xs font-semibold tabular-nums text-ink">{bar.n}</span>
-                          <div className={`w-full rounded-t ${bar.cls}`} style={{ height: `${(bar.n / stats.monthMax) * 82}%`, minHeight: bar.n ? 3 : 0 }} />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="px-1 pt-2 text-center">
-                      <p className="whitespace-nowrap text-[13px] font-semibold text-ink">
-                        Tháng {Number(m.slice(5))}/{m.slice(0, 4)}
-                      </p>
-                      <p className="whitespace-nowrap text-xs tabular-nums text-muted">
-                        {v.done}/{v.total} việc · <b className={v.done === v.total ? "text-done" : "text-ink"}>{Math.round((v.done / v.total) * 100)}%</b>
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            {(() => {
-              const tot = stats.months.reduce((a, [, v]) => ({ total: a.total + v.total, done: a.done + v.done }), { total: 0, done: 0 });
-              const pct = tot.total ? Math.round((tot.done / tot.total) * 100) : 0;
-              return (
-                <div className="mt-4 rounded-lg bg-background px-4 py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                    <span className="font-semibold text-ink">Tổng hợp chung</span>
-                    <span className="tabular-nums text-muted">
-                      Đề ra <b className="text-ink">{tot.total}</b> việc · Hoàn thành <b className="text-done">{tot.done}</b> việc ·{" "}
-                      <b className="text-ink">{pct}%</b>
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
-                    <div className="h-full rounded-full bg-done" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })()}
-          </>
-        )}
-      </section>
-
+      {/* Tổng hợp theo tuần / tháng / năm: kỳ đó đề ra bao nhiêu việc, hoàn thành bao nhiêu */}
+      <PeriodSummary
+        tasks={filtered}
+        loading={loading}
+        scopeNote={ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>}
+      />
       <div className="mt-5">
         {/* Theo đơn vị */}
         <section className="todo-card p-5">
           <h2 className="mb-4 flex items-center gap-1.5 text-[17px] font-semibold text-ink">Thống kê của đơn vị <InfoTip items={[ownDeptIds ? <>Phạm vi: chỉ các việc giao cho <b className="text-ink">phòng của bạn</b>.</> : <>Phạm vi: toàn bộ việc của Phân hiệu (mọi phòng).</>,
-              <><b className="text-ink">x/y hoàn thành</b>: x việc đã xong trên tổng y việc phòng được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
+              <><b className="text-ink">x/y việc của phòng đã xong</b>: phòng đã làm xong <b className="text-ink">phần của mình</b> ở x việc trên tổng y việc được giao (theo bộ lọc phía trên); chữ đỏ là số việc quá hạn.</>,
+              <>Vì vậy số ở đây có thể lớn hơn ô <b className="text-ink">Hoàn thành</b> phía trên: ô đó chỉ đếm việc mà <b className="text-ink">tất cả</b> các phòng tham gia đều đã xong.</>,
               <>Thanh màu: xanh lá = đã hoàn thành, xanh dương = đang thực hiện, phần xám còn lại = chưa bắt đầu.</>,
               ownDeptIds
                 ? <>Tài khoản Trưởng phòng chỉ thấy phòng của mình; số liệu các phòng khác xem ở tài khoản lãnh đạo.</>
@@ -658,7 +585,7 @@ export default function ReportsPage() {
                     <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
                       <span className="min-w-0 truncate font-medium text-ink">{d.name}</span>
                       <span className="shrink-0 tabular-nums text-muted">
-                        {d.done}/{d.total} hoàn thành
+                        {d.done}/{d.total} việc của phòng đã xong
                         {d.overdue > 0 && <span className="ml-1.5 font-medium text-overdue">· {d.overdue} quá hạn</span>}
                       </span>
                     </div>
@@ -719,5 +646,225 @@ export default function ReportsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ Tổng hợp theo kỳ (tuần / tháng / năm)
+type PeriodMode = "week" | "month" | "year";
+const VN_DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+/** yyyy-mm-dd theo giờ Việt Nam */
+const vnDayKey = (d: Date | string) => VN_DAY_FMT.format(typeof d === "string" ? new Date(d) : d);
+/** Cộng ngày cho chuỗi yyyy-mm-dd (tính theo UTC để không lệch múi giờ) */
+function addDays(day: string, n: number) {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+/** Thứ Hai của tuần chứa ngày `day` */
+function mondayOf(day: string) {
+  const wd = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = CN
+  return addDays(day, -((wd + 6) % 7));
+}
+const dm = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+const WEEKDAY = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
+
+type Bucket = { key: string; label: string; sub?: string; from: string; to: string };
+
+function bucketsOf(mode: PeriodMode, week: string, month: string, year: number): { buckets: Bucket[]; title: string } {
+  if (mode === "week") {
+    const buckets = WEEKDAY.map((label, i) => {
+      const d = addDays(week, i);
+      return { key: d, label, sub: dm(d), from: d, to: d };
+    });
+    return { buckets, title: `Tuần ${dm(week)} – ${dm(addDays(week, 6))}/${addDays(week, 6).slice(0, 4)}` };
+  }
+  if (mode === "month") {
+    const [y, m] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const buckets: Bucket[] = [];
+    for (let s = 1, i = 1; s <= last; s += 7, i++) {
+      const e = Math.min(s + 6, last);
+      const from = `${month}-${String(s).padStart(2, "0")}`;
+      const to = `${month}-${String(e).padStart(2, "0")}`;
+      buckets.push({ key: from, label: `Tuần ${i}`, sub: `${dm(from)} – ${dm(to)}`, from, to });
+    }
+    return { buckets, title: `Tháng ${m}/${y}` };
+  }
+  const buckets = Array.from({ length: 12 }, (_, i) => {
+    const mm = String(i + 1).padStart(2, "0");
+    const last = new Date(Date.UTC(year, i + 1, 0)).getUTCDate();
+    return { key: mm, label: `Tháng ${i + 1}`, from: `${year}-${mm}-01`, to: `${year}-${mm}-${last}` };
+  });
+  return { buckets, title: `Năm ${year}` };
+}
+
+function PeriodSummary({ tasks, loading, scopeNote }: { tasks: Task[]; loading: boolean; scopeNote: React.ReactNode }) {
+  const today = vnDayKey(new Date());
+  const [mode, setMode] = useState<PeriodMode>("month");
+  const [week, setWeek] = useState(() => mondayOf(today));
+  const [month, setMonth] = useState(() => today.slice(0, 7));
+  const [year, setYear] = useState(() => Number(today.slice(0, 4)));
+
+  const years = useMemo(() => {
+    const ys = new Set<number>([Number(today.slice(0, 4))]);
+    for (const t of tasks) ys.add(Number(vnDayKey(t.createdAt).slice(0, 4)));
+    return [...ys].sort((a, b) => b - a);
+  }, [tasks, today]);
+
+  const { buckets, title } = bucketsOf(mode, week, month, year);
+  const data = useMemo(() => {
+    const days = tasks.map((t) => ({ day: vnDayKey(t.createdAt), done: t.status === "done" }));
+    return buckets.map((b) => {
+      const inB = days.filter((d) => d.day >= b.from && d.day <= b.to);
+      return { ...b, total: inB.length, done: inB.filter((d) => d.done).length };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, mode, week, month, year]);
+  const max = Math.max(1, ...data.map((d) => d.total));
+  const tot = data.reduce((a, d) => ({ total: a.total + d.total, done: a.done + d.done }), { total: 0, done: 0 });
+  const pct = tot.total ? Math.round((tot.done / tot.total) * 100) : 0;
+
+  function shift(n: number) {
+    if (mode === "week") setWeek((w) => addDays(w, 7 * n));
+    else if (mode === "month") {
+      const [y, m] = month.split("-").map(Number);
+      const d = new Date(Date.UTC(y, m - 1 + n, 1));
+      setMonth(d.toISOString().slice(0, 7));
+    } else setYear((y) => y + n);
+  }
+  const isCurrent =
+    mode === "week" ? week === mondayOf(today) : mode === "month" ? month === today.slice(0, 7) : year === Number(today.slice(0, 4));
+  const unit = mode === "week" ? "ngày" : mode === "month" ? "tuần" : "tháng";
+  const [selY, selM] = month.split("-").map(Number);
+
+  return (
+    <section className="todo-card mt-5 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-[17px] font-semibold text-ink">
+            Tổng hợp theo {mode === "week" ? "tuần" : mode === "month" ? "tháng" : "năm"}{" "}
+            <InfoTip
+              items={[
+                scopeNote,
+                <>Chọn <b className="text-ink">Tuần</b> (xem từng ngày), <b className="text-ink">Tháng</b> (xem từng tuần trong tháng) hoặc <b className="text-ink">Năm</b> (xem 12 tháng); dùng mũi tên ‹ › hoặc ô chọn để đổi kỳ.</>,
+                <><b className="text-ink">Đề ra</b>: số việc được giao trong {unit} đó (theo ngày giao việc).</>,
+                <><b className="text-ink">Hoàn thành</b>: trong số việc đề ra đó, bao nhiêu việc đã xong (việc liên phòng: mọi phòng đều xong).</>,
+                <>Dòng <b className="text-ink">Tổng hợp chung</b> cộng toàn bộ kỳ đang xem, theo bộ lọc phía trên.</>,
+              ]}
+            />
+          </h2>
+          <div className="mt-1 flex flex-wrap gap-4 text-xs text-muted">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#94A3B8]" /> Đề ra</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-done" /> Hoàn thành</span>
+          </div>
+        </div>
+        <div className="inline-flex rounded-lg bg-slate-100 p-1 text-[13px] font-medium" role="tablist">
+          {([["week", "Tuần"], ["month", "Tháng"], ["year", "Năm"]] as const).map(([k, l]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={mode === k}
+              onClick={() => setMode(k)}
+              className={`rounded-md px-3.5 py-1.5 transition ${mode === k ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Chọn kỳ */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button onClick={() => shift(-1)} className="btn btn-secondary btn-sm px-2.5" aria-label="Kỳ trước">‹</button>
+        {mode === "week" && (
+          <input
+            type="date"
+            aria-label="Chọn một ngày trong tuần"
+            value={week}
+            onChange={(e) => e.target.value && setWeek(mondayOf(e.target.value))}
+            className="field !w-auto !py-1.5 text-[13px]"
+          />
+        )}
+        {mode === "month" && (
+          <>
+            <select aria-label="Tháng" value={selM} onChange={(e) => setMonth(`${selY}-${String(e.target.value).padStart(2, "0")}`)} className="field !w-auto !py-1.5 text-[13px]">
+              {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>Tháng {i + 1}</option>)}
+            </select>
+            <select aria-label="Năm" value={selY} onChange={(e) => setMonth(`${e.target.value}-${String(selM).padStart(2, "0")}`)} className="field !w-auto !py-1.5 text-[13px]">
+              {[...new Set([...years, selY])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </>
+        )}
+        {mode === "year" && (
+          <select aria-label="Năm" value={year} onChange={(e) => setYear(Number(e.target.value))} className="field !w-auto !py-1.5 text-[13px]">
+            {[...new Set([...years, year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>Năm {y}</option>)}
+          </select>
+        )}
+        <button onClick={() => shift(1)} className="btn btn-secondary btn-sm px-2.5" aria-label="Kỳ sau">›</button>
+        {!isCurrent && (
+          <button
+            onClick={() => {
+              setWeek(mondayOf(today));
+              setMonth(today.slice(0, 7));
+              setYear(Number(today.slice(0, 4)));
+            }}
+            className="btn btn-secondary btn-sm"
+          >
+            {mode === "week" ? "Tuần này" : mode === "month" ? "Tháng này" : "Năm nay"}
+          </button>
+        )}
+        <span className="ml-auto text-[13px] font-semibold text-ink">{title}</span>
+      </div>
+
+      {loading ? (
+        <div className="mt-4 h-48 animate-pulse rounded-lg bg-slate-100" />
+      ) : (
+        <>
+          <div className="thin-scrollbar mt-4 overflow-x-auto">
+            <div className="flex min-w-full">
+              {data.map((v) => (
+                <div key={v.key} className={`flex flex-1 flex-col ${mode === "year" ? "min-w-[72px]" : mode === "week" ? "min-w-[76px]" : "min-w-[96px]"}`}>
+                  <div className="flex items-end justify-center gap-1 border-b border-line" style={{ height: 200 }}>
+                    {[
+                      { n: v.total, cls: "bg-[#94A3B8]", label: "Đề ra" },
+                      { n: v.done, cls: "bg-done", label: "Hoàn thành" },
+                    ].map((bar) => (
+                      <div key={bar.label} className="flex h-full w-6 flex-col items-center justify-end sm:w-7" title={`${bar.label}: ${bar.n} việc`}>
+                        {v.total > 0 && <span className="mb-1 text-xs font-semibold tabular-nums text-ink">{bar.n}</span>}
+                        <div className={`w-full rounded-t ${bar.cls}`} style={{ height: `${(bar.n / max) * 80}%`, minHeight: bar.n ? 3 : 0 }} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-1 pt-2 text-center">
+                    <p className="whitespace-nowrap text-[13px] font-semibold text-ink">{v.label}</p>
+                    {v.sub && <p className="whitespace-nowrap text-[11px] tabular-nums text-muted">{v.sub}</p>}
+                    <p className="whitespace-nowrap text-xs tabular-nums text-muted">
+                      {v.total ? (
+                        <>
+                          {v.done}/{v.total} · <b className={v.done === v.total ? "text-done" : "text-ink"}>{Math.round((v.done / v.total) * 100)}%</b>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-4 rounded-lg bg-background px-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+              <span className="font-semibold text-ink">Tổng hợp chung · {title}</span>
+              <span className="tabular-nums text-muted">
+                Đề ra <b className="text-ink">{tot.total}</b> việc · Hoàn thành <b className="text-done">{tot.done}</b> việc · <b className="text-ink">{pct}%</b>
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+              <div className="h-full rounded-full bg-done" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
