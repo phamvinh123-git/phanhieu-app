@@ -364,6 +364,8 @@ type ExtractedRow = {
   source: "tag" | "mention" | "section";
   section?: string;
   leadId?: number; // phòng chủ trì (mặc định phòng đầu tiên)
+  description: string; // ý chi tiết (các dòng "+" bên dưới trong biên bản)
+  expectedOutput: string; // "Rõ sản phẩm": sản phẩm / đầu ra cần có
 };
 
 /** Phòng chủ trì thực tế của một dòng: phòng đã chọn nếu còn trong danh sách, nếu không thì phòng đầu tiên */
@@ -422,6 +424,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
           priority: ExtractedRow["priority"];
           source: ExtractedRow["source"];
           section?: string;
+          description?: string;
         }[]
       ).map((t, i) => ({
         key: `${i}-${t.line}`,
@@ -433,6 +436,8 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
         autoDue: Boolean(t.dueDate),
         source: t.source ?? "tag",
         section: t.section,
+        description: t.description ?? "",
+        expectedOutput: "",
       }))
     );
     setSkipped(data.skipped ?? []);
@@ -478,6 +483,8 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
           leadDepartmentId: effectiveLead(r),
           priority: r.priority,
           dueDate: r.dueDate || null,
+          description: r.description.trim() || null,
+          expectedOutput: r.expectedOutput.trim() || null,
         })),
       }),
     });
@@ -704,6 +711,30 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
+                    {r.description ? (
+                      <div className="mb-2">
+                        <label className="mb-1 block text-xs font-medium text-muted" htmlFor={`desc-${r.key}`}>Ý chi tiết</label>
+                        <textarea
+                          id={`desc-${r.key}`}
+                          value={r.description}
+                          onChange={(e) => updateRow(r.key, { description: e.target.value })}
+                          rows={Math.min(6, r.description.split("\n").length + 1)}
+                          className="field w-full resize-y text-[13px] leading-snug"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="mb-2">
+                      <label className="mb-1 block text-xs font-medium text-muted" htmlFor={`out-${r.key}`}>
+                        Sản phẩm / đầu ra <span className="font-normal">(khi hoàn thành phải có gì)</span>
+                      </label>
+                      <input
+                        id={`out-${r.key}`}
+                        value={r.expectedOutput}
+                        onChange={(e) => updateRow(r.key, { expectedOutput: e.target.value })}
+                        placeholder="Ví dụ: Quyết định ban hành quy chế; Biên bản bàn giao có chữ ký"
+                        className="field h-9 text-[13px]"
+                      />
+                    </div>
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {departments.map((d) => (
                         <motion.button
@@ -837,7 +868,8 @@ type EditRow = {
   status?: "todo" | "in_progress" | "done";
   deleted?: boolean;
   leadId?: number;
-  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number };
+  expectedOutput: string;
+  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number; expectedOutput: string };
 };
 
 const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
@@ -857,7 +889,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
       fetch("/api/tasks?level=branch").then((r) => r.json()),
     ]).then(([o, t]) => {
       setDepartments(o.departments ?? []);
-      type T = { id: number; title: string; meetingId: number | null; priority: EditRow["priority"]; dueDate: string | null; status: EditRow["status"]; departments?: { id: number }[]; createdAt: string };
+      type T = { id: number; title: string; expectedOutput?: string | null; meetingId: number | null; priority: EditRow["priority"]; dueDate: string | null; status: EditRow["status"]; departments?: { id: number }[]; createdAt: string };
       const list = ((t.tasks ?? []) as T[])
         .filter((x) => x.meetingId === meeting.id)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
@@ -869,6 +901,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
             leadId: x.departments?.[0]?.id, // API trả phòng chủ trì đứng đầu
             priority: x.priority,
             dueDate: ymdVN(x.dueDate),
+            expectedOutput: x.expectedOutput ?? "",
           };
           return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } };
         })
@@ -889,7 +922,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
   const addRow = () =>
     setRows((rs) => [
       ...(rs ?? []),
-      { key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "" },
+      { key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "" },
     ]);
 
   const changed = (r: EditRow) =>
@@ -897,6 +930,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
     (r.title.trim() !== r.orig.title ||
       r.priority !== r.orig.priority ||
       r.dueDate !== r.orig.dueDate ||
+      r.expectedOutput.trim() !== r.orig.expectedOutput ||
       !sameIds(r.departmentIds, r.orig.departmentIds) ||
       (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig.leadId));
 
@@ -926,6 +960,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
         if (r.title.trim() !== r.orig!.title) body.title = r.title.trim();
         if (r.priority !== r.orig!.priority) body.priority = r.priority;
         if (r.dueDate !== r.orig!.dueDate) body.dueDate = r.dueDate || null;
+        if (r.expectedOutput.trim() !== r.orig!.expectedOutput) body.expectedOutput = r.expectedOutput.trim();
         if (!sameIds(r.departmentIds, r.orig!.departmentIds)) body.departmentIds = r.departmentIds;
         if (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig!.leadId) body.leadDepartmentId = effectiveLead(r);
         await call(`/api/tasks/${r.id}`, { method: "PATCH", body: JSON.stringify(body) }, name);
@@ -941,6 +976,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
               leadDepartmentId: effectiveLead(r),
               priority: r.priority,
               dueDate: r.dueDate || null,
+              expectedOutput: r.expectedOutput.trim() || null,
               meetingId: meeting.id,
             }),
           },
@@ -1013,6 +1049,18 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                    </div>
+                    <div className="mb-2">
+                      <label className="mb-1 block text-xs font-medium text-muted" htmlFor={`eout-${r.key}`}>
+                        Sản phẩm / đầu ra <span className="font-normal">(khi hoàn thành phải có gì)</span>
+                      </label>
+                      <input
+                        id={`eout-${r.key}`}
+                        value={r.expectedOutput}
+                        onChange={(e) => update(r.key, { expectedOutput: e.target.value })}
+                        placeholder="Ví dụ: Quyết định ban hành quy chế; Biên bản bàn giao có chữ ký"
+                        className="field h-9 text-[13px]"
+                      />
                     </div>
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {departments.map((d) => (

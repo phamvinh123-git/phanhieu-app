@@ -14,6 +14,8 @@ type IncomingTask = {
   priority?: "low" | "normal" | "high" | "urgent";
   dueDate?: string | null;
   leadDepartmentId?: number | null; // phòng chủ trì (mặc định: phòng đầu tiên)
+  description?: string | null; // ý chi tiết (các dòng "+" bên dưới)
+  expectedOutput?: string | null; // sản phẩm / đầu ra
 };
 
 /**
@@ -64,6 +66,8 @@ export async function POST(req: NextRequest) {
         .insert(tasks)
         .values({
           title: t.title.toString().trim(),
+          description: t.description?.toString().trim() || null,
+          expectedOutput: t.expectedOutput?.toString().trim() || null,
           level: "branch",
           status: "todo",
           priority: t.priority ?? "normal",

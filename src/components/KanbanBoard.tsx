@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal, Paperclip } from "lucide-react";
+import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal, Paperclip, Package } from "lucide-react";
 import { useMe } from "./MeProvider";
 import { deriveStatus, viewerStatus, deptProgress, isWholeBranchViewer } from "@/lib/task-status";
 import { MeetingFiles } from "./MeetingFiles";
@@ -21,6 +21,7 @@ type Task = {
   id: number;
   title: string;
   description: string | null;
+  expectedOutput?: string | null; // "Rõ sản phẩm": sản phẩm / đầu ra cần có
   level: Level;
   status: "todo" | "in_progress" | "done";
   priority: "low" | "normal" | "high" | "urgent";
@@ -848,6 +849,7 @@ function CreateTaskModal({
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [expectedOutput, setExpectedOutput] = useState("");
   const [priority, setPriority] = useState<Task["priority"]>("normal");
   const [dueDate, setDueDate] = useState("");
   const [departmentId, setDepartmentId] = useState<number | "">("");
@@ -868,8 +870,8 @@ function CreateTaskModal({
     setError(null);
     const body =
       level === "branch"
-        ? { level, title, description, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId }
-        : { level, title, description, priority, dueDate: dueDate || null, departmentId };
+        ? { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId }
+        : { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentId };
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -901,6 +903,16 @@ function CreateTaskModal({
         <div>
           <label htmlFor="ct-desc" className="field-label">Mô tả</label>
           <textarea id="ct-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="field" />
+        </div>
+        <div>
+          <label htmlFor="ct-output" className="field-label">Sản phẩm / đầu ra</label>
+          <input
+            id="ct-output"
+            value={expectedOutput}
+            onChange={(e) => setExpectedOutput(e.target.value)}
+            placeholder="Khi hoàn thành phải có gì — ví dụ: Quyết định ban hành quy chế"
+            className="field"
+          />
         </div>
 
         {level === "branch" ? (
@@ -1034,6 +1046,21 @@ function TaskDetailDrawer({
       ? [deptName(task.departmentId)].filter(Boolean)
       : (task.departments ?? []).map((d) => d.name);
   const [leadSaving, setLeadSaving] = useState(false);
+  const [outputDraft, setOutputDraft] = useState<string | null>(null); // null = không sửa
+  const [outputSaving, setOutputSaving] = useState(false);
+  async function saveOutput() {
+    if (outputDraft === null) return;
+    setOutputSaving(true);
+    await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedOutput: outputDraft }),
+    }).catch(() => null);
+    setOutputSaving(false);
+    setOutputDraft(null);
+    onReviewed?.();
+  }
+
   async function changeLead(id: number) {
     setLeadSaving(true);
     await fetch(`/api/tasks/${task.id}`, {
@@ -1178,6 +1205,42 @@ function TaskDetailDrawer({
               )}
             </dl>
           </section>
+
+          {task.level === "branch" && (task.expectedOutput || canAssign) && (
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-muted">
+                <Package className="h-3.5 w-3.5" /> Sản phẩm / đầu ra
+                {canAssign && outputDraft === null && (
+                  <button type="button" onClick={() => setOutputDraft(task.expectedOutput ?? "")} className="ml-auto text-xs font-medium text-red-700 hover:underline">
+                    {task.expectedOutput ? "Sửa" : "Thêm"}
+                  </button>
+                )}
+              </h3>
+              {outputDraft !== null ? (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id={`dr-output-${task.id}`}
+                    aria-label="Sản phẩm / đầu ra"
+                    autoFocus
+                    value={outputDraft}
+                    onChange={(e) => setOutputDraft(e.target.value)}
+                    placeholder="Khi hoàn thành phải có gì"
+                    className="field h-9 flex-1 text-sm"
+                  />
+                  <div className="flex gap-2">
+                    <button type="button" disabled={outputSaving} onClick={saveOutput} className="btn btn-primary btn-sm">
+                      {outputSaving ? "Đang lưu..." : "Lưu"}
+                    </button>
+                    <button type="button" disabled={outputSaving} onClick={() => setOutputDraft(null)} className="btn btn-secondary btn-sm">Huỷ</button>
+                  </div>
+                </div>
+              ) : task.expectedOutput ? (
+                <p className="whitespace-pre-line rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink">{task.expectedOutput}</p>
+              ) : (
+                <p className="text-sm text-[#B45309]">Chưa nêu sản phẩm đầu ra.</p>
+              )}
+            </section>
+          )}
 
           {task.meetingId && <MeetingFiles meetingId={task.meetingId} canEdit={false} />}
 
@@ -1356,6 +1419,11 @@ function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boole
   return (
     <section className="rounded-lg border border-line bg-background px-4 py-3 text-sm">
       <p className="font-semibold text-ink">Xét duyệt hoàn thành</p>
+      {task.expectedOutput && (
+        <p className="mt-1 text-[13px] text-ink">
+          <span className="font-medium text-muted">Sản phẩm cần có:</span> {task.expectedOutput}
+        </p>
+      )}
       <p className="mt-0.5 text-[13px] text-muted">
         {(task.evidenceCount ?? 0) > 0 ? `Có ${task.evidenceCount} minh chứng ở mục bên dưới.` : "Chưa có minh chứng nào."}
       </p>

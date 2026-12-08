@@ -193,6 +193,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (await inTaskScope(task, editScope)) {
       if (typeof body.title === "string" && body.title.trim()) updates.title = body.title.trim();
       if (typeof body.description === "string") updates.description = body.description;
+      if (typeof body.expectedOutput === "string") updates.expectedOutput = body.expectedOutput.trim() || null;
       if (body.priority) updates.priority = body.priority;
       if (body.dueDate !== undefined) updates.dueDate = body.dueDate ? new Date(body.dueDate) : null;
     }
@@ -307,13 +308,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (updates.title !== undefined && updates.title !== task.title) changed.title = { from: task.title, to: updates.title };
   if (updates.description !== undefined && updates.description !== task.description)
     changed.description = { from: task.description, to: updates.description };
+  if (updates.expectedOutput !== undefined && updates.expectedOutput !== task.expectedOutput)
+    changed.expectedOutput = { from: task.expectedOutput, to: updates.expectedOutput };
   if (updates.priority !== undefined && updates.priority !== task.priority) changed.priority = { from: task.priority, to: updates.priority };
   if (updates.dueDate !== undefined && ymd(updates.dueDate) !== ymd(task.dueDate))
     changed.dueDate = { from: ymd(task.dueDate), to: ymd(updates.dueDate) };
   if (deptChange) changed.departments = { from: deptChange.from.join(", "), to: deptChange.to.join(", ") };
   if (leadChange) changed.lead = leadChange;
   if (Object.keys(changed).length) {
-    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách", lead: "phòng chủ trì" };
+    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", expectedOutput: "sản phẩm đầu ra", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách", lead: "phòng chủ trì" };
     await audit(session, "task.update", `Sửa ${Object.keys(changed).map((k) => FIELD_VN[k]).join(", ")} của "${row.title}"`, {
       entityId: task.id,
       meta: changed,

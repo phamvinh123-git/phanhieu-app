@@ -112,6 +112,8 @@ export const tasks = pgTable("tasks", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
   description: text("description"),
+  // "Rõ sản phẩm": sản phẩm / đầu ra cần có khi hoàn thành (văn bản, báo cáo, biên bản…)
+  expectedOutput: text("expected_output"),
   level: taskLevelEnum("level").notNull(),
   status: taskStatusEnum("status").default("todo").notNull(),
   priority: priorityEnum("priority").default("normal").notNull(),

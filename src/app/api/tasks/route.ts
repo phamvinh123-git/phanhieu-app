@@ -114,6 +114,7 @@ export async function POST(req: NextRequest) {
   const common = {
     title: String(body.title),
     description: body.description ? String(body.description) : null,
+    expectedOutput: body.expectedOutput?.toString().trim() || null,
     level: level as "branch" | "department",
     status: "todo" as const,
     priority: (body.priority ?? "normal") as "low" | "normal" | "high" | "urgent",

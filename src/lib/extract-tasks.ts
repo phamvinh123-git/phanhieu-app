@@ -14,6 +14,16 @@
  *   KHÔNG được coi là đầu việc (có thể là tiêu đề mục, ghi chú chung...).
  * - Tiêu đề giữ nguyên câu chữ (chỉ bỏ số thứ tự và phần ngoặc mã phòng).
  *
+ * Mẫu biên bản CHIA THEO MỤC PHÒNG (không ghi mã trong ngoặc) cũng được đọc:
+ * - Dòng mục đánh số mang tên Phòng — "1. Phòng Tổ chức - Hành chính - Quản trị",
+ *   "5. Đoàn Thanh niên" — đặt Phòng chủ trì cho các ý bên dưới.
+ * - Dòng mục con "a) …", "* …" chỉ là nhóm, không phải việc.
+ * - Mỗi gạch đầu dòng "-" bên dưới là MỘT việc, giữ nguyên câu chữ. Các ý "+"
+ *   và dòng viết tiếp ngay sau được gộp vào phần mô tả của việc đó.
+ * - Phòng khác được nhắc trong câu ("P. TCKT", "Tổ NCKH", "Đoàn TN") là Phòng
+ *   phối hợp; nếu câu bắt đầu bằng Phòng đó ("P. TCKT xây dựng …") thì Phòng đó
+ *   chủ trì, Phòng của mục phối hợp. Dòng có mã trong ngoặc luôn theo mã ngoặc.
+ *
  * Hạn hoàn thành được TỰ TÁCH ra trường dueDate (yyyy-mm-dd), nhận các dạng:
  *   25/08/2026, 25-8-2026, 25.08.2026, 25/8/26, 25/8 (không ghi năm → lấy năm
  *   của ngày họp; nếu khi đó rơi quá xa về trước ngày họp thì hiểu là năm sau),
@@ -35,7 +45,9 @@ export type ExtractedTask = {
   departmentCodes: string[];
   dueDate: string | null; // yyyy-mm-dd, null nếu dòng không ghi hạn
   priority: TaskPriority; // luôn "normal" — Thư ký tự chọn khi rà soát
-  source: "tag";
+  source: "tag" | "section";
+  section?: string; // tên mục Phòng (mẫu biên bản chia theo mục)
+  description?: string; // các ý con "+" / dòng viết tiếp bên dưới
 };
 
 export type SkippedLine = {
@@ -185,6 +197,98 @@ function cleanTitle(raw: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+
+// ---------------------------------------------------------------------------
+// Mẫu biên bản chia theo mục Phòng
+// ---------------------------------------------------------------------------
+
+/** Chữ đã bỏ dấu, chỉ giữ a-z0-9 */
+function compact(s: string): string {
+  return fold(s.normalize("NFC")).replace(/[^a-z0-9]/g, "");
+}
+
+const TYPE_WORDS = ["phong", "to", "bomon", "lienchidoan", "doan", "khoa", "trungtam"];
+/** Cách gọi tắt quen dùng trong biên bản, theo mã Phòng */
+const EXTRA_ALIASES: Record<string, string[]> = {
+  KTDBCL: ["ktdbclgd", "ktvadbclgd", "khaothi", "khaothidbcl"],
+  LCD: ["doantn", "doanthanhnien", "lienchidoan"],
+  TTRA: ["tothanhtra"],
+  TCHCQT: ["tchc", "tchcqtri"],
+};
+
+type AliasIndex = { strong: Map<string, DepartmentRef>; maxWords: number };
+
+function buildAliases(departments: DepartmentRef[]): AliasIndex {
+  const strong = new Map<string, DepartmentRef>();
+  for (const d of departments) {
+    const code = compact(d.code);
+    const full = compact(d.name);
+    let core = full;
+    for (const w of TYPE_WORDS) if (core.startsWith(w) && core.length > w.length + 3) { core = core.slice(w.length); break; }
+    const names = [code, full, "p" + code, ...TYPE_WORDS.map((w) => w + code), ...["p", "phong", "to", "bomon"].map((w) => w + core)];
+    for (const a of [...names, ...(EXTRA_ALIASES[d.code.trim().toUpperCase()] ?? [])]) {
+      if (a.length >= 3 && !strong.has(a)) strong.set(a, d);
+    }
+  }
+  return { strong, maxWords: 12 };
+}
+
+type Mention = { dept: DepartmentRef; start: number; end: number }; // chỉ số từ
+
+/** Tìm các Phòng được nhắc trong câu (theo từ), ưu tiên cụm dài nhất. */
+function findMentions(text: string, idx: AliasIndex): { words: string[]; mentions: Mention[] } {
+  const words = fold(text.normalize("NFC")).split(/\s+/).filter(Boolean);
+  const cw = words.map((w) => w.replace(/[^a-z0-9]/g, ""));
+  const mentions: Mention[] = [];
+  for (let i = 0; i < cw.length; i++) {
+    if (!cw[i]) continue;
+    let best: Mention | null = null;
+    let acc = "";
+    for (let j = i; j < Math.min(cw.length, i + idx.maxWords); j++) {
+      acc += cw[j];
+      const d = idx.strong.get(acc);
+      if (d) best = { dept: d, start: i, end: j };
+    }
+    if (best) {
+      mentions.push(best);
+      i = best.end;
+    }
+  }
+  return { words, mentions };
+}
+
+const SECTION_HEAD = /^(?:\d{1,2}|[IVX]{1,4})[.)]\s+(.{2,90})$/;
+const SUB_HEAD = /^(?:[a-zđ][.)]|\*)\s+/i;
+const DASH_ITEM = /^[-–—•]\s+/;
+const PLUS_ITEM = /^\+\s*/;
+
+/** Dòng mục là tên một Phòng? Trả về Phòng hoặc null (mục không phải Phòng). */
+function sectionDept(headText: string, idx: AliasIndex): DepartmentRef | null {
+  const c = compact(headText.replace(/\s*\(.*\)\s*$/, ""));
+  if (idx.strong.has(c)) return idx.strong.get(c)!;
+  const { mentions } = findMentions(headText, idx);
+  return mentions.length > 0 && mentions[0].start === 0 ? mentions[0].dept : null;
+}
+
+/** Phòng chủ trì + phối hợp cho một việc trong mục Phòng `section`. */
+function deptsForSectionItem(title: string, extra: string, section: DepartmentRef, idx: AliasIndex): DepartmentRef[] {
+  const { words, mentions } = findMentions(title, idx);
+  // Vị trí "chủ ngữ": đầu câu, hoặc ngay sau dấu ":" của nhãn đầu câu ("Nhà xe sinh viên: P. TCHCQT lập …")
+  const subjectAt = new Set<number>([0]);
+  const colon = words.findIndex((w) => w.endsWith(":"));
+  if (colon >= 0 && colon < 10) subjectAt.add(colon + 1);
+  let lead = section;
+  const first = mentions.find((m) => subjectAt.has(m.start));
+  if (first) {
+    const after = words.slice(first.end + 1, first.end + 3).join(" ");
+    if (!/^phoi hop/.test(after)) lead = first.dept;
+  }
+  const others = [...mentions, ...findMentions(extra, idx).mentions].map((m) => m.dept);
+  const out: DepartmentRef[] = [];
+  for (const d of [lead, section, ...others]) if (!out.some((x) => x.id === d.id)) out.push(d);
+  return out;
+}
+
 export function extractTasksFromMinutes(
   content: string,
   departments: DepartmentRef[],
@@ -203,11 +307,59 @@ export function extractTasksFromMinutes(
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
 
+  const aliases = buildAliases(departments);
+  let section: { dept: DepartmentRef | null; name: string } | null = null; // mục Phòng đang đọc
+  let lastSection: ExtractedTask | null = null; // việc theo mục vừa tạo (để gộp ý "+")
+
   for (const rawLine of lines) {
     const line = rawLine.replace(BULLET_PREFIX, "").trim();
     const deadline = pickDeadline(findDates(fold(line), ref));
     const dueDate = deadline ? ymd(deadline.date) : null;
     const match = line.match(TRAILING_TAG);
+    const tagHasCode =
+      !!match &&
+      match[2]
+        .replace(DATE_IN_TAG, " ")
+        .split(TOKEN_SPLIT)
+        .some((t) => codeMap.has(t.trim().toUpperCase()));
+
+    if (!tagHasCode) {
+      // ---- Mẫu chia theo mục Phòng ----
+      const head = rawLine.match(SECTION_HEAD);
+      if (head && !DASH_ITEM.test(rawLine)) {
+        const dept = sectionDept(head[1], aliases);
+        if (dept || head[1].length <= 60) {
+          section = { dept, name: head[1].trim() };
+          lastSection = null;
+          if (!dept) skipped.push({ line: rawLine, reason: "no_tag" });
+          continue;
+        }
+      }
+      if (section?.dept && SUB_HEAD.test(rawLine)) {
+        lastSection = null;
+        continue;
+      }
+      if (section?.dept && DASH_ITEM.test(rawLine)) {
+        const title = cleanTitle(rawLine.replace(DASH_ITEM, ""));
+        if (title) {
+          const t: ExtractedTask = {
+            line: rawLine, title, departmentIds: [], departmentCodes: [], dueDate,
+            priority: "normal", source: "section", section: section.name,
+          };
+          (t as ExtractedTask & { _dept: DepartmentRef })._dept = section.dept;
+          tasks.push(t);
+          lastSection = t;
+          continue;
+        }
+      }
+      if (lastSection && (PLUS_ITEM.test(rawLine) || (!DASH_ITEM.test(rawLine) && !head))) {
+        const sub = rawLine.replace(PLUS_ITEM, "").trim();
+        lastSection.description = lastSection.description ? `${lastSection.description}\n- ${sub}` : `- ${sub}`;
+        lastSection.line += `\n${rawLine}`;
+        continue;
+      }
+    }
+
     if (!match) {
       skipped.push({ line: rawLine, reason: "no_tag" });
       continue;
@@ -256,6 +408,20 @@ export function extractTasksFromMinutes(
       priority: "normal",
       source: "tag",
     });
+  }
+
+  // Hoàn tất các việc theo mục: chọn Phòng chủ trì / phối hợp, hạn từ cả ý con
+  for (const t of tasks) {
+    const sec = (t as ExtractedTask & { _dept?: DepartmentRef })._dept;
+    if (!sec) continue;
+    delete (t as ExtractedTask & { _dept?: DepartmentRef })._dept;
+    const depts = deptsForSectionItem(t.title, t.description ?? "", sec, aliases);
+    t.departmentIds = depts.map((d) => d.id);
+    t.departmentCodes = depts.map((d) => d.code);
+    if (!t.dueDate && t.description) {
+      const d = pickDeadline(findDates(fold(t.description), ref));
+      if (d) t.dueDate = ymd(d.date);
+    }
   }
 
   return { tasks, skipped };
