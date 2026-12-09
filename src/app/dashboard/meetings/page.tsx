@@ -68,6 +68,7 @@ export default function MeetingsPage() {
   const [showWizard, setShowWizard] = useState(false);
   const [viewing, setViewing] = useState<Meeting | null>(null);
   const [editingTasks, setEditingTasks] = useState<Meeting | null>(null);
+  const [addingTo, setAddingTo] = useState<Meeting | null>(null); // bổ sung nhiệm vụ cho biên bản
   const [deleting, setDeleting] = useState<Meeting | null>(null);
   const [progress, setProgress] = useState<Record<number, MeetingProgress>>({});
   const [query, setQuery] = useState("");
@@ -213,6 +214,11 @@ export default function MeetingsPage() {
                         <button onClick={() => setViewing(m)} className="btn btn-secondary btn-sm">
                           <Eye className="h-3.5 w-3.5" /> Xem
                         </button>
+                        {canCreate && (
+                          <button onClick={() => setAddingTo(m)} title="Bổ sung nhiệm vụ cho biên bản này" className="btn btn-secondary btn-sm">
+                            <Plus className="h-3.5 w-3.5" /> Bổ sung
+                          </button>
+                        )}
                         {canCreate && m.status === "draft" && (
                           <button onClick={() => setEditingTasks(m)} className="btn btn-primary btn-sm">
                             <Pencil className="h-3.5 w-3.5" /> Sửa đầu việc
@@ -274,8 +280,18 @@ export default function MeetingsPage() {
                 </Link>
               </div>
             ) : null}
-            {canCreate && viewing.status === "draft" && (
+            {canCreate && (
               <div className="mb-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => {
+                    setAddingTo(viewing);
+                    setViewing(null);
+                  }}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Plus className="h-4 w-4" /> Bổ sung nhiệm vụ
+                </button>
+                {viewing.status === "draft" && (
                 <button
                   onClick={() => {
                     setEditingTasks(viewing);
@@ -285,6 +301,8 @@ export default function MeetingsPage() {
                 >
                   <Pencil className="h-4 w-4" /> Chỉnh sửa đầu công việc
                 </button>
+                )}
+                {viewing.status === "draft" && (
                 <button
                   onClick={() => {
                     setDeleting(viewing);
@@ -294,6 +312,7 @@ export default function MeetingsPage() {
                 >
                   <Trash2 className="h-4 w-4" /> Xoá biên bản
                 </button>
+                )}
               </div>
             )}
             <MeetingFiles meetingId={viewing.id} canEdit={Boolean(canCreate)} onChanged={load} />
@@ -315,6 +334,20 @@ export default function MeetingsPage() {
             onClose={() => setDeleting(null)}
             onDeleted={() => {
               setDeleting(null);
+              load();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {addingTo && (
+          <MeetingTasksEditor
+            meeting={addingTo}
+            addOnly
+            onClose={() => setAddingTo(null)}
+            onSaved={() => {
+              setAddingTo(null);
               load();
             }}
           />
@@ -877,7 +910,8 @@ const ymdVN = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso)) : "";
 const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
 
-function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; onClose: () => void; onSaved: () => void }) {
+/** Sửa đầu công việc của biên bản nháp; `addOnly` = chỉ bổ sung việc mới (dùng được cả với biên bản đã gửi). */
+function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { meeting: Meeting; addOnly?: boolean; onClose: () => void; onSaved: () => void }) {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [rows, setRows] = useState<EditRow[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -903,8 +937,8 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
             dueDate: ymdVN(x.dueDate),
             expectedOutput: x.expectedOutput ?? "",
           };
-          return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } };
-        })
+          return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } } as EditRow;
+        }).concat(addOnly ? [{ key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "" } as EditRow] : [])
       );
     });
   }, [meeting.id]);
@@ -995,8 +1029,8 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
     <ModalShell onClose={() => !saving && onClose()} maxWidth="max-w-3xl">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-medium tabular-nums text-muted">BB-{String(meeting.id).padStart(3, "0")} · Bản nháp</p>
-          <h2 className="text-lg font-semibold text-ink">Chỉnh sửa đầu công việc</h2>
+          <p className="text-xs font-medium tabular-nums text-muted">BB-{String(meeting.id).padStart(3, "0")} · {meeting.status === "draft" ? "Bản nháp" : "Đã rà soát"}</p>
+          <h2 className="text-lg font-semibold text-ink">{addOnly ? "Bổ sung nhiệm vụ" : "Chỉnh sửa đầu công việc"}</h2>
           <p className="truncate text-sm text-muted">{meeting.title}</p>
         </div>
         <button onClick={onClose} disabled={saving} aria-label="Đóng" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
@@ -1012,11 +1046,36 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
         </div>
       ) : (
         <>
+          {addOnly ? (
+            <>
+              <p className="mb-3 text-sm text-muted">
+                Nhập các nhiệm vụ bổ sung cho biên bản này. Phòng được giao sẽ nhận thông báo như khi giao việc từ biên bản.
+              </p>
+              {rows.some((r) => r.id) && (
+                <details className="mb-3 rounded-lg border border-line bg-background px-3 py-2 text-sm">
+                  <summary className="cursor-pointer font-medium text-ink">
+                    Đã giao {rows.filter((r) => r.id).length} việc từ biên bản này
+                  </summary>
+                  <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13px] text-muted">
+                    {rows.filter((r) => r.id).map((r) => (
+                      <li key={r.key}>
+                        {r.title}{" "}
+                        <span className="font-medium text-ink">
+                          ({r.departmentIds.map((id) => departments.find((d) => d.id === id)?.code ?? id).join(", ")})
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+            </>
+          ) : (
           <p className="mb-3 text-sm text-muted">
             <b className="text-ink">{live.length}</b> đầu công việc. Sửa trực tiếp rồi bấm <b className="text-ink">Lưu thay đổi</b>; phòng được thêm mới sẽ nhận thông báo.
           </p>
+          )}
           <div className="space-y-2.5">
-            {rows.map((r) => (
+            {rows.filter((r) => !addOnly || !r.id).map((r) => (
               <div
                 key={r.key}
                 className={`rounded-lg border p-3 ${
@@ -1121,7 +1180,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
             ))}
           </div>
           <button onClick={addRow} className="btn btn-secondary mt-3 w-full border-dashed">
-            <Plus className="h-4 w-4" /> Thêm đầu công việc
+            <Plus className="h-4 w-4" /> {addOnly ? "Thêm nhiệm vụ khác" : "Thêm đầu công việc"}
           </button>
 
           {error && <p role="alert" className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">{error}</p>}
@@ -1138,7 +1197,7 @@ function MeetingTasksEditor({ meeting, onClose, onSaved }: { meeting: Meeting; o
               </button>
               <button onClick={save} disabled={saving || total === 0 || invalid} className="btn btn-primary">
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {saving ? "Đang lưu..." : "Lưu thay đổi"}
+                {saving ? "Đang lưu..." : addOnly ? `Giao ${pending.add} nhiệm vụ bổ sung` : "Lưu thay đổi"}
               </button>
             </div>
           </div>
