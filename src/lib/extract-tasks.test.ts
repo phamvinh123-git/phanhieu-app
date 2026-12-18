@@ -152,3 +152,21 @@ test("gạch đầu dòng không nằm dưới mục Phòng nào vẫn bị bỏ
   assert.equal(tasks.length, 0);
   assert.equal(skipped.length, 3);
 });
+
+test("mã (PGĐ) trong ngoặc: việc giao Phó Giám đốc, có hoặc không kèm phòng", () => {
+  const { tasks, skipped } = run(
+    [
+      "- Rà soát, góp ý Tờ trình và Đề án thành lập Tổ (PGĐ).",
+      "- Gửi tài liệu cho PGĐ góp ý trước ngày 20/9 (NCKH, PGĐ).",
+      "- Dòng mã lạ (ABC).",
+    ].join("\n")
+  );
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(tasks[0].departmentIds, []);
+  assert.equal(tasks[0].deputy, true);
+  assert.equal(tasks[0].title, "Rà soát, góp ý Tờ trình và Đề án thành lập Tổ");
+  assert.deepEqual(tasks[1].departmentCodes, ["NCKH"]);
+  assert.equal(tasks[1].deputy, true);
+  assert.equal(tasks[1].dueDate, "2026-09-20");
+  assert.equal(skipped.length, 1);
+});

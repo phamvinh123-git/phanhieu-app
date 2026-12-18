@@ -32,6 +32,10 @@
  *   (này)" / "tuần sau" → Chủ nhật của tuần đó. Ngày đứng sau "trước / chậm
  *   nhất / hạn / hoàn thành…" được ưu tiên; ngày ghi trong ngoặc cùng mã phòng
  *   như "(DT, 05/11/2026)" cũng được nhận. Ngày không hợp lệ bị bỏ qua.
+ *
+ * Việc giao Phó Giám đốc: ghi "PGĐ" trong ngoặc — "(PGĐ)" (chỉ PGĐ, không qua
+ * phòng) hoặc "(PGĐ, NCKH)" (PGĐ cùng phòng). Thư ký chọn đúng Phó Giám đốc
+ * khi rà soát (tự chọn sẵn nếu dòng ghi họ tên).
  */
 
 export type DepartmentRef = { id: number; code: string; name: string };
@@ -48,7 +52,12 @@ export type ExtractedTask = {
   source: "tag" | "section";
   section?: string; // tên mục Phòng (mẫu biên bản chia theo mục)
   description?: string; // các ý con "+" / dòng viết tiếp bên dưới
+  deputy?: boolean; // ngoặc mã có "PGĐ": việc giao Phó Giám đốc
 };
+
+/** Mã trong ngoặc chỉ việc giao Phó Giám đốc */
+const DEPUTY_TOKENS = new Set(["PGĐ", "PGD"]);
+const isDeputyToken = (t: string) => DEPUTY_TOKENS.has(t.trim().normalize("NFC").toUpperCase());
 
 export type SkippedLine = {
   line: string;
@@ -321,7 +330,7 @@ export function extractTasksFromMinutes(
       match[2]
         .replace(DATE_IN_TAG, " ")
         .split(TOKEN_SPLIT)
-        .some((t) => codeMap.has(t.trim().toUpperCase()));
+        .some((t) => codeMap.has(t.trim().toUpperCase()) || isDeputyToken(t));
 
     if (!tagHasCode) {
       // ---- Mẫu chia theo mục Phòng ----
@@ -374,13 +383,18 @@ export function extractTasksFromMinutes(
 
     const matchedDepts: DepartmentRef[] = [];
     const unmatchedCodes: string[] = [];
+    let deputy = false;
     for (const tok of tokens) {
+      if (isDeputyToken(tok)) {
+        deputy = true;
+        continue;
+      }
       const dept = codeMap.get(tok.toUpperCase());
       if (dept) matchedDepts.push(dept);
       else unmatchedCodes.push(tok);
     }
 
-    if (matchedDepts.length === 0) {
+    if (matchedDepts.length === 0 && !deputy) {
       skipped.push({ line: rawLine, reason: "unmatched_codes", unmatchedCodes });
       continue;
     }
@@ -407,6 +421,7 @@ export function extractTasksFromMinutes(
       dueDate,
       priority: "normal",
       source: "tag",
+      ...(deputy ? { deputy: true } : {}),
     });
   }
 

@@ -400,6 +400,7 @@ type ExtractedRow = {
   description: string; // ý chi tiết (các dòng "+" bên dưới trong biên bản)
   expectedOutput: string; // "Rõ sản phẩm": sản phẩm / đầu ra cần có
   assigneeId: string; // Phó Giám đốc nhận việc ("" = không)
+  deputy?: boolean; // biên bản ghi "(PGĐ)": việc giao Phó Giám đốc
 };
 
 type Deputy = { id: string; fullName: string };
@@ -490,6 +491,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
           source: ExtractedRow["source"];
           section?: string;
           description?: string;
+          deputy?: boolean;
         }[]
       ).map((t, i) => ({
         key: `${i}-${t.line}`,
@@ -504,6 +506,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
         description: t.description ?? "",
         expectedOutput: "",
         assigneeId: guessDeputy(`${t.line}\n${t.description ?? ""}`, deputies),
+        deputy: t.deputy,
       }))
     );
     setSkipped(data.skipped ?? []);
@@ -851,6 +854,9 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                         : "Chưa có hạn hoàn thành"}
                     </p>
                     <DeputySelect id={`pgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => updateRow(r.key, { assigneeId: v })} />
+                    {r.deputy && !r.assigneeId && r.departmentIds.length > 0 && (
+                      <p className="mt-1 text-xs text-[#B45309]">Biên bản ghi giao PGĐ — chọn Phó Giám đốc nhận việc.</p>
+                    )}
                     <AnimatePresence>
                       {r.departmentIds.length === 0 && !r.assigneeId && (
                         <motion.p
