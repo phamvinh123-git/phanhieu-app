@@ -83,10 +83,13 @@ export function KanbanBoard({
   level,
   title,
   description,
+  leadership = false,
 }: {
   level: Level;
   title: string;
   description?: string;
+  /** Trang "Nhiệm vụ Ban Giám đốc": chỉ việc có PGĐ nhận việc, lọc theo từng PGĐ */
+  leadership?: boolean;
 }) {
   const { me } = useMe();
   // rawTasks: dữ liệu gốc từ máy chủ (status = trạng thái chung).
@@ -99,13 +102,19 @@ export function KanbanBoard({
   const myId = me?.user?.id;
   const tasks = useMemo(
     () =>
-      rawTasks.map((t) => ({
-        ...t,
-        overallStatus: t.status,
-        status: !generalMove && myId && t.assigneeId === myId ? t.assigneeStatus ?? "todo" : viewerStatus(t, me?.roles),
-      })),
-    [rawTasks, me, generalMove, myId]
+      rawTasks
+        .filter((t) => !leadership || t.assigneeId)
+        .map((t) => ({
+          ...t,
+          overallStatus: t.status,
+          status: !generalMove && myId && t.assigneeId === myId ? t.assigneeStatus ?? "todo" : viewerStatus(t, me?.roles),
+        })),
+    [rawTasks, me, generalMove, myId, leadership]
   );
+  // Lọc theo Phó Giám đốc (trang BGĐ). null = chưa chọn: PGĐ mặc định xem việc của mình.
+  const isDeputy = (me?.roles ?? []).some((r) => r.role === "pgd");
+  const [deputyPick, setDeputyPick] = useState<string | null>(null);
+  const deputyFilter = leadership ? deputyPick ?? (isDeputy && myId ? myId : "") : "";
   const [deputies, setDeputies] = useState<Deputy[]>([]);
   const [loading, setLoading] = useState(true);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -358,6 +367,7 @@ export function KanbanBoard({
         const ids = level === "department" ? [t.departmentId] : (t.departments ?? []).map((d) => d.id);
         if (!ids.includes(Number(deptFilter))) return false;
       }
+      if (deputyFilter && t.assigneeId !== deputyFilter) return false;
       if (meetingFilterActive && String(t.meetingId ?? "") !== selectedMeetingId) return false;
       if (dateFilterActive) {
         if (!t.dueDate) return includeNoDue;
@@ -367,13 +377,14 @@ export function KanbanBoard({
       }
       return true;
     },
-    [query, quick, priorityFilter, deptFilter, level, fromDate, toDate, includeNoDue, dateFilterActive, meetingFilterActive, selectedMeetingId]
+    [query, quick, priorityFilter, deptFilter, level, fromDate, toDate, includeNoDue, dateFilterActive, meetingFilterActive, selectedMeetingId, deputyFilter, myId]
   );
   const filteredTasks = useMemo(() => tasks.filter(matchesFilters), [tasks, matchesFilters]);
 
-  const anyFilter = Boolean(query || quick || priorityFilter || deptFilter || dateFilterActive || meetingFilterActive);
+  const anyFilter = Boolean(query || quick || priorityFilter || deptFilter || dateFilterActive || meetingFilterActive || deputyFilter);
 
   function clearFilters() {
+    setDeputyPick("");
     setQuick("");
     setQuery("");
     setPriorityFilter("");
@@ -403,12 +414,42 @@ export function KanbanBoard({
         }
       />
 
+      {leadership && deputies.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {deputies.map((u) => {
+            const mine = tasks.filter((t) => t.assigneeId === u.id);
+            const open = mine.filter((t) => (t.assigneeStatus ?? "todo") !== "done").length;
+            const late = mine.filter((t) => (t.assigneeStatus ?? "todo") !== "done" && isOverdue(t)).length;
+            const active = deputyFilter === u.id;
+            return (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => setDeputyPick(active ? "" : u.id)}
+                aria-pressed={active}
+                className={`todo-card flex flex-col items-start gap-1 p-4 text-left transition-colors ${active ? "ring-2 ring-cyan-600" : "hover:bg-slate-50"}`}
+              >
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                  <UserCheck className="h-4 w-4 text-cyan-700" /> {u.fullName}
+                  {u.id === myId && <span className="text-xs font-normal text-muted">(tôi)</span>}
+                </span>
+                <span className="text-[13px] text-muted">
+                  <b className="text-ink">{open}</b> việc đang làm · {mine.length - open} xong
+                  {late > 0 && <b className="text-overdue"> · {late} quá hạn</b>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Bộ lọc */}
       <div className="todo-card mb-5 p-4">
         <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
-          {QUICK_FILTERS.filter((f) => (f.key !== "joint" || level === "branch") && (f.key !== "mine" || tasks.some((t) => myId && t.assigneeId === myId))).map((f) => {
+          {QUICK_FILTERS.filter((f) => (f.key !== "joint" || level === "branch") && (f.key !== "mine" || (!leadership && tasks.some((t) => myId && t.assigneeId === myId)))).map((f) => {
             const active = quick === f.key;
-            const count = f.key ? tasks.filter((t) => matchesQuick(t, f.key as Exclude<QuickFilter, "">, myId)).length : tasks.length;
+            const base = deputyFilter ? tasks.filter((t) => t.assigneeId === deputyFilter) : tasks; // trang BGĐ: đếm theo PGĐ đang chọn
+            const count = f.key ? base.filter((t) => matchesQuick(t, f.key as Exclude<QuickFilter, "">, myId)).length : base.length;
             return (
               <button
                 key={f.key || "all"}
@@ -453,6 +494,20 @@ export function KanbanBoard({
             {showFilters ? "Ẩn bộ lọc" : "Bộ lọc"}
           </button>
           <div className={`${showFilters ? "contents" : "hidden"} lg:contents`}>
+          {leadership ? (
+          <div>
+            <label htmlFor="kb-deputy" className="field-label">Phó Giám đốc</label>
+            <select id="kb-deputy" value={deputyFilter} onChange={(e) => setDeputyPick(e.target.value)} className="field">
+              <option value="">Tất cả Ban Giám đốc</option>
+              {deputies.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName}
+                  {u.id === myId ? " (tôi)" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          ) : (
           <div>
             <label htmlFor="kb-dept" className="field-label">Đơn vị</label>
             <select id="kb-dept" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="field">
@@ -464,6 +519,7 @@ export function KanbanBoard({
               ))}
             </select>
           </div>
+          )}
           <div>
             <label htmlFor="kb-priority" className="field-label">Mức ưu tiên</label>
             <select id="kb-priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} className="field">
@@ -838,6 +894,7 @@ export function KanbanBoard({
             level={level}
             departments={departments}
             deputies={deputies}
+            defaultBgd={leadership}
             myRoles={me?.roles ?? []}
             onClose={() => setShowCreate(false)}
             onCreated={() => {
@@ -876,6 +933,7 @@ function CreateTaskModal({
   level,
   departments,
   deputies,
+  defaultBgd = false,
   myRoles,
   onClose,
   onCreated,
@@ -883,6 +941,7 @@ function CreateTaskModal({
   level: Level;
   departments: Department[];
   deputies: Deputy[];
+  defaultBgd?: boolean;
   myRoles: { role: RoleCode; departmentId: number | null }[];
   onClose: () => void;
   onCreated: () => void;
@@ -896,7 +955,7 @@ function CreateTaskModal({
   const [departmentIds, setDepartmentIds] = useState<number[]>([]);
   const [leadId, setLeadId] = useState<number | null>(null);
   const [assigneeId, setAssigneeId] = useState("");
-  const [isBgd, setIsBgd] = useState(false); // việc của Ban Giám đốc → chọn PGĐ
+  const [isBgd, setIsBgd] = useState(defaultBgd); // việc của Ban Giám đốc → chọn PGĐ
   const canPickDeputy = level === "branch" && deputies.length > 0 && myRoles.some((r) => can(r.role, "branch_tasks", "assign"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

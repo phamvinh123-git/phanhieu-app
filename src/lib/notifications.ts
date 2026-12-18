@@ -227,6 +227,7 @@ export async function listNotifications(session: SessionPayload, limit = 40) {
       taskId: notifications.taskId,
       taskTitle: tasks.title,
       taskLevel: tasks.level,
+      taskAssigneeId: tasks.assigneeId,
       readAt: notifications.readAt,
       createdAt: notifications.createdAt,
     })
@@ -264,7 +265,13 @@ export async function listNotifications(session: SessionPayload, limit = 40) {
       read: r.readAt != null,
       createdAt: r.createdAt,
       link: r.taskId
-        ? `${r.taskLevel === "department" ? "/dashboard/department-tasks" : "/dashboard/branch-tasks"}?task=${r.taskId}`
+        ? `${
+            r.taskLevel === "department"
+              ? "/dashboard/department-tasks"
+              : r.taskAssigneeId && r.taskAssigneeId === session.userId
+                ? "/dashboard/leadership-tasks" // PGĐ nhận việc: mở ở trang Nhiệm vụ Ban Giám đốc
+                : "/dashboard/branch-tasks"
+          }?task=${r.taskId}`
         : r.type === "digest"
           ? "/dashboard/weekly"
           : null,

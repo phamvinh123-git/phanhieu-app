@@ -20,6 +20,7 @@ import {
   Menu,
   X,
   CalendarDays,
+  UserCheck,
   History,
 } from "lucide-react";
 import { useMe } from "../MeProvider";
@@ -38,6 +39,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Newspaper,
   History,
   CalendarDays,
+  UserCheck,
 };
 
 const HOME = { href: "/dashboard", label: "Tổng quan", icon: "LayoutDashboard" };

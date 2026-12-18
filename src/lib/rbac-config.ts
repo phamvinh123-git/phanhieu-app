@@ -146,6 +146,7 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
   admin: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/leadership-tasks", label: "Nhiệm vụ Ban Giám đốc", icon: "UserCheck", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo tổng thể", icon: "BarChart3", module: "reports" },
     { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
@@ -155,6 +156,7 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
   bgd: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/leadership-tasks", label: "Nhiệm vụ Ban Giám đốc", icon: "UserCheck", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
     { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
@@ -162,6 +164,7 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
   pgd: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/leadership-tasks", label: "Nhiệm vụ Ban Giám đốc", icon: "UserCheck", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
     { href: "/dashboard/schedule", label: "Lịch làm việc BGĐ", icon: "CalendarDays", module: "schedule" },
@@ -170,11 +173,13 @@ export const ROLE_NAV_ITEMS: Record<RoleCode, NavItem[]> = {
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/branch-tasks", label: "Phân bổ cấp Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/leadership-tasks", label: "Nhiệm vụ Ban Giám đốc", icon: "UserCheck", module: "branch_tasks" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
   ],
   theo_doi: [
     { href: "/dashboard/weekly", label: "Bản tin tuần", icon: "Newspaper", module: "reports" },
     { href: "/dashboard/branch-tasks", label: "Tiến độ Phân Hiệu", icon: "Building2", module: "branch_tasks" },
+    { href: "/dashboard/leadership-tasks", label: "Nhiệm vụ Ban Giám đốc", icon: "UserCheck", module: "branch_tasks" },
     { href: "/dashboard/meetings", label: "Biên bản họp", icon: "FileText", module: "meetings" },
     { href: "/dashboard/reports", label: "Báo cáo & thống kê", icon: "BarChart3", module: "reports" },
   ],
