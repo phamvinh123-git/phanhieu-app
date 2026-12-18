@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
-const IDLE_MS = 30_000; // 30 giây không thao tác
+const IDLE_MS = 3 * 60_000; // 3 phút không thao tác
 const EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "wheel", "scroll", "pointerdown"] as const;
 
 // Vị trí / tốc độ cố định cho các hạt sáng (không dùng Math.random để giao diện ổn định)
@@ -40,7 +40,7 @@ function useClock(active: boolean) {
 }
 
 /**
- * Màn hình chờ: sau 30 giây không thao tác thì hiện logo Phân hiệu với hiệu ứng
+ * Màn hình chờ: sau 3 phút không thao tác thì hiện logo Phân hiệu với hiệu ứng
  * đỏ – trắng; di chuột / chạm / nhấn phím bất kỳ để quay lại đúng trang đang làm.
  */
 export function IdleScreen() {
