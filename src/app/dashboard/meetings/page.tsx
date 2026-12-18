@@ -1038,6 +1038,22 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
   // Xác nhận xoá ngay trong khung (không dùng hộp thoại của trình duyệt — có máy chặn
   // hộp thoại, khiến bấm Lưu mà không có gì xảy ra)
   const [confirmDel, setConfirmDel] = useState(false);
+  // Chọn nhiều đầu việc để xoá cùng lúc
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const togglePick = (key: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  const pickable = live.map((r) => r.key);
+  const allPicked = pickable.length > 0 && pickable.every((k) => picked.has(k));
+  function deletePicked() {
+    setRows((rs) => (rs ?? []).filter((r) => r.id || !picked.has(r.key)).map((r) => (picked.has(r.key) ? { ...r, deleted: true } : r)));
+    setPicked(new Set());
+  }
+  const deletedCount = (rows ?? []).filter((r) => r.id && r.deleted).length;
   const invalidCount = live.filter((r) => !r.title.trim() || (r.bgd ? !r.assigneeId : r.departmentIds.length === 0)).length;
 
   async function save(confirmed = false) {
@@ -1140,9 +1156,40 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
               )}
             </>
           ) : (
+          <>
           <p className="mb-3 text-sm text-muted">
             <b className="text-ink">{live.length}</b> đầu công việc. Sửa trực tiếp rồi bấm <b className="text-ink">Lưu thay đổi</b>; phòng được thêm mới sẽ nhận thông báo.
           </p>
+          <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm shadow-sm">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={allPicked}
+                onChange={() => setPicked(allPicked ? new Set() : new Set(pickable))}
+                className="h-4 w-4 accent-red-700"
+              />
+              Chọn tất cả
+            </label>
+            {picked.size > 0 && <span className="text-muted">· Đã chọn {picked.size}</span>}
+            <div className="ml-auto flex gap-2">
+              {deletedCount > 0 && (
+                <button
+                  onClick={() => setRows((rs) => (rs ?? []).map((r) => (r.deleted ? { ...r, deleted: false } : r)))}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Hoàn tác {deletedCount} việc xoá
+                </button>
+              )}
+              <button
+                onClick={deletePicked}
+                disabled={picked.size === 0}
+                className="btn btn-sm bg-red-600 text-white hover:bg-red-700 disabled:bg-slate-200 disabled:text-slate-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Xoá {picked.size || ""} việc đã chọn
+              </button>
+            </div>
+          </div>
+          </>
           )}
           <div className="space-y-2.5">
             {rows.filter((r) => !addOnly || !r.id).map((r) => (
@@ -1162,6 +1209,15 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
                 ) : (
                   <>
                     <div className="mb-2 flex items-start gap-2">
+                      {!addOnly && (
+                        <input
+                          type="checkbox"
+                          checked={picked.has(r.key)}
+                          onChange={() => togglePick(r.key)}
+                          aria-label={`Chọn để xoá: ${r.title || "việc mới"}`}
+                          className="mt-3 h-4 w-4 shrink-0 accent-red-700"
+                        />
+                      )}
                       <textarea
                         value={r.title}
                         onChange={(e) => update(r.key, { title: e.target.value })}
