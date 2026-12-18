@@ -896,6 +896,7 @@ function CreateTaskModal({
   const [departmentIds, setDepartmentIds] = useState<number[]>([]);
   const [leadId, setLeadId] = useState<number | null>(null);
   const [assigneeId, setAssigneeId] = useState("");
+  const [isBgd, setIsBgd] = useState(false); // việc của Ban Giám đốc → chọn PGĐ
   const canPickDeputy = level === "branch" && deputies.length > 0 && myRoles.some((r) => can(r.role, "branch_tasks", "assign"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -912,7 +913,7 @@ function CreateTaskModal({
     setError(null);
     const body =
       level === "branch"
-        ? { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId, ...(assigneeId ? { assigneeId } : {}) }
+        ? { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId, ...(isBgd && assigneeId ? { assigneeId } : {}) }
         : { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentId };
     const res = await fetch("/api/tasks", {
       method: "POST",
@@ -969,15 +970,30 @@ function CreateTaskModal({
               ))}
             </div>
             {canPickDeputy && (
-              <div className="mt-3">
-                <label htmlFor="ct-assignee" className="field-label">Phó Giám đốc nhận việc (nếu việc thuộc Ban Giám đốc)</label>
-                <select id="ct-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="field">
-                  <option value="">— Không giao Phó Giám đốc —</option>
-                  {deputies.map((u) => (
-                    <option key={u.id} value={u.id}>{u.fullName}</option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs text-muted">Có thể chỉ giao cho Phó Giám đốc, hoặc giao Phó Giám đốc cùng các phòng.</p>
+              <div className="mt-2">
+                <label className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg border border-[#d0d5dd] px-3.5 text-sm hover:bg-cyan-50">
+                  <input
+                    type="checkbox"
+                    checked={isBgd}
+                    onChange={(e) => {
+                      setIsBgd(e.target.checked);
+                      if (!e.target.checked) setAssigneeId("");
+                    }}
+                    className="h-4 w-4"
+                  />
+                  Việc của Ban Giám đốc
+                </label>
+                {isBgd && (
+                  <div className="mt-2">
+                    <label htmlFor="ct-assignee" className="field-label">Phó Giám đốc nhận việc <span className="text-red-600">*</span></label>
+                    <select id="ct-assignee" required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="field">
+                      <option value="">— Chọn Phó Giám đốc —</option>
+                      {deputies.map((u) => (
+                        <option key={u.id} value={u.id}>{u.fullName}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
             {departmentIds.length > 1 && (
@@ -1120,8 +1136,10 @@ function TaskDetailDrawer({
   }
 
   const [assigneeSaving, setAssigneeSaving] = useState(false);
+  const [pickingDeputy, setPickingDeputy] = useState(false);
   const [assigneeError, setAssigneeError] = useState<string | null>(null);
   async function changeAssignee(id: string) {
+    if (!id && !task.assigneeId) return setPickingDeputy(false);
     setAssigneeSaving(true);
     setAssigneeError(null);
     const res = await fetch(`/api/tasks/${task.id}`, {
@@ -1219,7 +1237,12 @@ function TaskDetailDrawer({
           </section>
           )}
 
-          {task.level === "branch" && (task.assigneeId || (canAssign && deputies.length > 0)) && (
+          {task.level === "branch" && !task.assigneeId && !pickingDeputy && canAssign && deputies.length > 0 && (
+            <button type="button" onClick={() => setPickingDeputy(true)} className="-mt-2 text-xs font-medium text-cyan-800 hover:underline">
+              + Chuyển thành việc của Ban Giám đốc (chọn Phó Giám đốc)
+            </button>
+          )}
+          {task.level === "branch" && (task.assigneeId || pickingDeputy) && (
             <section>
               <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-muted">
                 <UserCheck className="h-3.5 w-3.5" /> Phó Giám đốc nhận việc
@@ -1230,7 +1253,7 @@ function TaskDetailDrawer({
                   <StatusBadge status={task.assigneeStatus ?? "todo"} />
                 </div>
               ) : (
-                <p className="text-sm text-muted">Chưa giao Phó Giám đốc.</p>
+                <p className="text-sm text-muted">Chọn Phó Giám đốc nhận việc.</p>
               )}
               {canAssign && deputies.length > 0 && (
                 <div className={`mt-2 ${assigneeSaving ? "pointer-events-none opacity-60" : ""}`}>
@@ -1241,7 +1264,7 @@ function TaskDetailDrawer({
                     onChange={(e) => changeAssignee(e.target.value)}
                     className="field h-9 text-sm"
                   >
-                    <option value="">— Không giao Phó Giám đốc —</option>
+                    <option value="">{task.assigneeId ? "— Bỏ, không phải việc Ban Giám đốc —" : "— Chọn Phó Giám đốc —"}</option>
                     {deputies.map((u) => (
                       <option key={u.id} value={u.id}>{u.fullName}</option>
                     ))}

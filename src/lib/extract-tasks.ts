@@ -33,8 +33,8 @@
  *   nhất / hạn / hoàn thành…" được ưu tiên; ngày ghi trong ngoặc cùng mã phòng
  *   như "(DT, 05/11/2026)" cũng được nhận. Ngày không hợp lệ bị bỏ qua.
  *
- * Việc giao Phó Giám đốc: ghi "PGĐ" trong ngoặc — "(PGĐ)" (chỉ PGĐ, không qua
- * phòng) hoặc "(PGĐ, NCKH)" (PGĐ cùng phòng). Thư ký chọn đúng Phó Giám đốc
+ * Việc của Ban Giám đốc: ghi "BGĐ" (hoặc "PGĐ") trong ngoặc — "(BGĐ)" (không qua
+ * phòng) hoặc "(BGĐ, NCKH)" (cùng phòng). Thư ký chọn đúng Phó Giám đốc
  * khi rà soát (tự chọn sẵn nếu dòng ghi họ tên).
  */
 
@@ -56,7 +56,7 @@ export type ExtractedTask = {
 };
 
 /** Mã trong ngoặc chỉ việc giao Phó Giám đốc */
-const DEPUTY_TOKENS = new Set(["PGĐ", "PGD"]);
+const DEPUTY_TOKENS = new Set(["PGĐ", "PGD", "BGĐ", "BGD"]);
 const isDeputyToken = (t: string) => DEPUTY_TOKENS.has(t.trim().normalize("NFC").toUpperCase());
 
 export type SkippedLine = {

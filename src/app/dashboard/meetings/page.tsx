@@ -400,23 +400,35 @@ type ExtractedRow = {
   description: string; // ý chi tiết (các dòng "+" bên dưới trong biên bản)
   expectedOutput: string; // "Rõ sản phẩm": sản phẩm / đầu ra cần có
   assigneeId: string; // Phó Giám đốc nhận việc ("" = không)
-  deputy?: boolean; // biên bản ghi "(PGĐ)": việc giao Phó Giám đốc
+  bgd: boolean; // việc của Ban Giám đốc (biên bản ghi "(BGĐ)"/"(PGĐ)" hoặc Thư ký bấm chọn BGĐ)
 };
 
 type Deputy = { id: string; fullName: string };
 
-/** Ô chọn Phó Giám đốc nhận việc (khi việc thuộc Ban Giám đốc) */
+/** Nút "BGĐ" đặt cạnh các mã phòng: đánh dấu việc của Ban Giám đốc */
+function BgdChip({ on, onToggle, motionTap = false }: { on: boolean; onToggle: () => void; motionTap?: boolean }) {
+  const cls = `rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${on ? "bg-cyan-700 text-white" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`;
+  return motionTap ? (
+    <motion.button type="button" whileTap={{ scale: 0.92 }} onClick={onToggle} title="Việc của Ban Giám đốc — chọn Phó Giám đốc nhận việc" className={cls}>BGĐ</motion.button>
+  ) : (
+    <button type="button" onClick={onToggle} title="Việc của Ban Giám đốc — chọn Phó Giám đốc nhận việc" className={cls}>BGĐ</button>
+  );
+}
+
+/** Ô chọn Phó Giám đốc nhận việc — chỉ hiện với việc của Ban Giám đốc */
 function DeputySelect({ id, deputies, value, onChange }: { id: string; deputies: Deputy[]; value: string; onChange: (v: string) => void }) {
-  if (deputies.length === 0) return null;
   return (
-    <div className="mt-2 flex items-center gap-2">
-      <label htmlFor={id} className="shrink-0 text-xs font-medium text-muted">PGĐ nhận việc</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`field h-9 flex-1 text-[13px] ${value ? "border-cyan-300 bg-cyan-50" : ""}`}>
-        <option value="">— Không —</option>
+    <div className="mt-2">
+      <div className="flex items-center gap-2">
+        <label htmlFor={id} className="shrink-0 text-xs font-medium text-cyan-800">PGĐ nhận việc</label>
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`field h-9 flex-1 text-[13px] ${value ? "border-cyan-300 bg-cyan-50" : "border-[#F5C27A] bg-[#FFF8EE]"}`}>
+          <option value="">— Chọn Phó Giám đốc —</option>
         {deputies.map((u) => (
           <option key={u.id} value={u.id}>{u.fullName}</option>
         ))}
-      </select>
+        </select>
+      </div>
+      {!value && <p className="mt-1 text-xs text-[#B45309]">Việc của Ban Giám đốc — chọn Phó Giám đốc nhận việc.</p>}
     </div>
   );
 }
@@ -505,8 +517,8 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
         section: t.section,
         description: t.description ?? "",
         expectedOutput: "",
-        assigneeId: guessDeputy(`${t.line}\n${t.description ?? ""}`, deputies),
-        deputy: t.deputy,
+        assigneeId: t.deputy ? guessDeputy(`${t.line}\n${t.description ?? ""}`, deputies) : "",
+        bgd: !!t.deputy,
       }))
     );
     setSkipped(data.skipped ?? []);
@@ -821,6 +833,9 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                           {d.code}
                         </motion.button>
                       ))}
+                      {deputies.length > 0 && (
+                        <BgdChip motionTap on={r.bgd} onToggle={() => updateRow(r.key, { bgd: !r.bgd, assigneeId: r.bgd ? "" : r.assigneeId })} />
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <label className="sr-only" htmlFor={`prio-${r.key}`}>Mức ưu tiên</label>
@@ -853,19 +868,16 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                           : `Hạn: ${r.dueDate.split("-").reverse().join("/")}`
                         : "Chưa có hạn hoàn thành"}
                     </p>
-                    <DeputySelect id={`pgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => updateRow(r.key, { assigneeId: v })} />
-                    {r.deputy && !r.assigneeId && r.departmentIds.length > 0 && (
-                      <p className="mt-1 text-xs text-[#B45309]">Biên bản ghi giao PGĐ — chọn Phó Giám đốc nhận việc.</p>
-                    )}
+                    {r.bgd && <DeputySelect id={`pgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => updateRow(r.key, { assigneeId: v })} />}
                     <AnimatePresence>
-                      {r.departmentIds.length === 0 && !r.assigneeId && (
+                      {r.departmentIds.length === 0 && !r.bgd && (
                         <motion.p
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: "auto" }}
                           exit={{ opacity: 0, height: 0 }}
                           className="mt-1.5 text-xs text-red-500"
                         >
-                          Chưa chọn Phòng hoặc Phó Giám đốc nào — chưa gửi được.
+                          Chưa chọn Phòng (hoặc BGĐ) nào — chưa gửi được.
                         </motion.p>
                       )}
                     </AnimatePresence>
@@ -914,7 +926,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                 whileHover={{ scale: 1.01 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={dispatch}
-                disabled={sending || rows.some((r) => r.departmentIds.length === 0 && !r.assigneeId)}
+                disabled={sending || rows.some((r) => (r.bgd ? !r.assigneeId : r.departmentIds.length === 0))}
                 className="btn btn-primary flex-1"
               >
                 <Send className="h-4 w-4" />
@@ -944,6 +956,7 @@ type EditRow = {
   leadId?: number;
   expectedOutput: string;
   assigneeId: string;
+  bgd?: boolean; // việc của Ban Giám đốc → hiện ô chọn PGĐ
   orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number; expectedOutput: string; assigneeId: string };
 };
 
@@ -982,7 +995,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
             expectedOutput: x.expectedOutput ?? "",
             assigneeId: x.assigneeId ?? "",
           };
-          return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } } as EditRow;
+          return { key: `t${x.id}`, id: x.id, status: x.status, ...base, bgd: !!x.assigneeId, orig: { ...base } } as EditRow;
         }).concat(addOnly ? [{ key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "", assigneeId: "" } as EditRow] : [])
       );
     });
@@ -1020,7 +1033,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
     del: (rows ?? []).filter((r) => r.id && r.deleted).length,
     add: (rows ?? []).filter((r) => !r.id && !r.deleted).length,
   };
-  const invalid = live.some((r) => !r.title.trim() || (r.departmentIds.length === 0 && !r.assigneeId));
+  const invalid = live.some((r) => !r.title.trim() || (r.bgd ? !r.assigneeId : r.departmentIds.length === 0));
 
   async function save() {
     if (!rows) return;
@@ -1183,10 +1196,15 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
                           {d.code}
                         </button>
                       ))}
+                      {deputies.length > 0 && (
+                        <BgdChip on={!!r.bgd} onToggle={() => update(r.key, { bgd: !r.bgd, assigneeId: r.bgd ? "" : r.assigneeId })} />
+                      )}
                     </div>
-                    <div className="mb-2">
-                      <DeputySelect id={`epgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => update(r.key, { assigneeId: v })} />
-                    </div>
+                    {r.bgd && (
+                      <div className="mb-2">
+                        <DeputySelect id={`epgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => update(r.key, { assigneeId: v })} />
+                      </div>
+                    )}
                     {r.departmentIds.length > 1 && (
                       <div className="mb-2">
                         <LeadPicker
@@ -1223,7 +1241,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
                       {r.id && changed(r) && <span className="font-medium text-amber-700">Đã sửa</span>}
                       {r.status && <span className="text-muted">Trạng thái: {STATUS_VN[r.status]}</span>}
                       {!r.dueDate && <span className="text-[#B45309]">Chưa có hạn hoàn thành</span>}
-                      {r.departmentIds.length === 0 && !r.assigneeId && <span className="text-red-500">Chưa chọn phòng hoặc PGĐ</span>}
+                      {r.departmentIds.length === 0 && !r.bgd && <span className="text-red-500">Chưa chọn phòng (hoặc BGĐ)</span>}
                     </p>
                   </>
                 )}

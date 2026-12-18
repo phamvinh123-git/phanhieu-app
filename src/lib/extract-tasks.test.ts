@@ -153,11 +153,11 @@ test("gạch đầu dòng không nằm dưới mục Phòng nào vẫn bị bỏ
   assert.equal(skipped.length, 3);
 });
 
-test("mã (PGĐ) trong ngoặc: việc giao Phó Giám đốc, có hoặc không kèm phòng", () => {
+test("mã (BGĐ) trong ngoặc: việc của Ban Giám đốc, có hoặc không kèm phòng", () => {
   const { tasks, skipped } = run(
     [
-      "- Rà soát, góp ý Tờ trình và Đề án thành lập Tổ (PGĐ).",
-      "- Gửi tài liệu cho PGĐ góp ý trước ngày 20/9 (NCKH, PGĐ).",
+      "- Rà soát, góp ý Tờ trình và Đề án thành lập Tổ (BGĐ).",
+      "- Gửi tài liệu cho PGĐ góp ý trước ngày 20/9 (NCKH, BGĐ).",
       "- Dòng mã lạ (ABC).",
     ].join("\n")
   );
