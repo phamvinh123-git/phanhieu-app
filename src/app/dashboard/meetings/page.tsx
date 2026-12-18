@@ -1035,9 +1035,18 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
   };
   const invalid = live.some((r) => !r.title.trim() || (r.bgd ? !r.assigneeId : r.departmentIds.length === 0));
 
-  async function save() {
+  // Xác nhận xoá ngay trong khung (không dùng hộp thoại của trình duyệt — có máy chặn
+  // hộp thoại, khiến bấm Lưu mà không có gì xảy ra)
+  const [confirmDel, setConfirmDel] = useState(false);
+  const invalidCount = live.filter((r) => !r.title.trim() || (r.bgd ? !r.assigneeId : r.departmentIds.length === 0)).length;
+
+  async function save(confirmed = false) {
     if (!rows) return;
-    if (pending.del && !confirm(`Xoá ${pending.del} đầu công việc? Trao đổi và lịch sử của các việc này cũng bị xoá.`)) return;
+    if (pending.del && !confirmed) {
+      setConfirmDel(true);
+      return;
+    }
+    setConfirmDel(false);
     setSaving(true);
     setError(null);
     const fail: string[] = [];
@@ -1255,16 +1264,35 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
           {error && <p role="alert" className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">{error}</p>}
 
           <div className="sticky bottom-0 -mx-6 -mb-6 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-6 py-3">
+          {confirmDel && pending.del > 0 && (
+              <div role="alertdialog" aria-label="Xác nhận xoá" className="w-full rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm">
+                <p className="font-semibold text-red-700">Xoá {pending.del} đầu công việc?</p>
+                <p className="mt-0.5 text-[13px] text-ink">Trao đổi, minh chứng và lịch sử của các việc này cũng bị xoá, không hoàn tác được.</p>
+                <div className="mt-2.5 flex gap-2">
+                  <button onClick={() => save(true)} disabled={saving} className="btn btn-sm bg-red-600 text-white hover:bg-red-700">
+                    <Trash2 className="h-3.5 w-3.5" /> Xoá và lưu
+                  </button>
+                  <button onClick={() => setConfirmDel(false)} disabled={saving} className="btn btn-secondary btn-sm">
+                    Chưa xoá
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-xs text-muted">
               {total === 0
                 ? "Chưa có thay đổi"
                 : [pending.edit && `${pending.edit} sửa`, pending.add && `${pending.add} thêm`, pending.del && `${pending.del} xoá`].filter(Boolean).join(" · ")}
+              {invalidCount > 0 && (
+                <span className="block font-medium text-red-600">
+                  Còn {invalidCount} việc chưa có tên hoặc chưa chọn phòng (hoặc PGĐ) — sửa xong mới lưu được.
+                </span>
+              )}
             </p>
             <div className="flex gap-2">
               <button onClick={onClose} disabled={saving} className="btn btn-secondary">
                 Huỷ
               </button>
-              <button onClick={save} disabled={saving || total === 0 || invalid} className="btn btn-primary">
+              <button onClick={() => save()} disabled={saving || total === 0 || invalid} className="btn btn-primary">
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 {saving ? "Đang lưu..." : addOnly ? `Giao ${pending.add} nhiệm vụ bổ sung` : "Lưu thay đổi"}
               </button>

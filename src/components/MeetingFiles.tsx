@@ -37,6 +37,7 @@ export function MeetingFiles({ meetingId, canEdit, onChanged }: { meetingId: num
   const [files, setFiles] = useState<MeetingFile[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null); // bấm thùng rác 2 lần mới xoá
   const inputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -64,7 +65,12 @@ export function MeetingFiles({ meetingId, canEdit, onChanged }: { meetingId: num
   }
 
   async function remove(f: MeetingFile) {
-    if (!window.confirm(`Xoá file “${f.originalName}”?`)) return;
+    // Không dùng hộp thoại của trình duyệt (có máy chặn → bấm xoá không có tác dụng)
+    if (confirmId !== f.id) {
+      setConfirmId(f.id);
+      return;
+    }
+    setConfirmId(null);
     const res = await fetch(`/api/meeting-files/${f.id}`, { method: "DELETE" });
     if (!res.ok) setError((await res.json().catch(() => ({}))).error ?? "Không thể xoá file");
     load();
@@ -134,17 +140,27 @@ export function MeetingFiles({ meetingId, canEdit, onChanged }: { meetingId: num
                 >
                   <Download className="h-4 w-4" />
                 </a>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => remove(f)}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                    title="Xoá file"
-                    aria-label={`Xoá ${f.originalName}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
+                {canEdit &&
+                  (confirmId === f.id ? (
+                    <span className="flex shrink-0 items-center gap-1">
+                      <button type="button" onClick={() => remove(f)} className="btn btn-sm bg-red-600 text-white hover:bg-red-700">
+                        Xoá file
+                      </button>
+                      <button type="button" onClick={() => setConfirmId(null)} className="btn btn-secondary btn-sm">
+                        Huỷ
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => remove(f)}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      title="Xoá file"
+                      aria-label={`Xoá ${f.originalName}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  ))}
               </li>
             );
           })}
