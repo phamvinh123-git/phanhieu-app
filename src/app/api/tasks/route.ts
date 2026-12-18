@@ -8,6 +8,7 @@ import type { ModuleCode } from "@/lib/rbac-config";
 import { notifyAssigned } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
 import { setTaskLead } from "@/lib/task-lead";
+import { parseAssignee } from "@/lib/task-assignee";
 
 const LEVEL_MODULE: Record<string, ModuleCode> = {
   branch: "branch_tasks",
@@ -44,11 +45,15 @@ async function attachDepartments<T extends { id: number; level: string }>(rows: 
     .groupBy(taskEvidence.taskId);
   const evBy = new Map(ev.map((e) => [e.taskId, e.n]));
   // Tên người duyệt (Giám đốc) cho các việc đã duyệt
-  const approverIds = [...new Set(rows.map((r) => (r as { approvedBy?: string | null }).approvedBy).filter((x): x is string => !!x))];
+  const approverIds = [...new Set(rows.flatMap((r) => {
+    const x = r as { approvedBy?: string | null; assigneeId?: string | null };
+    return [x.approvedBy, x.assigneeId];
+  }).filter((x): x is string => !!x))];
   const approvers = approverIds.length ? await db.select({ id: users.id, fullName: users.fullName }).from(users).where(inArray(users.id, approverIds)) : [];
   const approverName = new Map(approvers.map((u) => [u.id, u.fullName]));
   return rows.map((r) => ({ ...r, departments: byTask.get(r.id) ?? [], evidenceCount: evBy.get(r.id) ?? 0,
     approvedByName: approverName.get((r as { approvedBy?: string | null }).approvedBy ?? "") ?? null,
+    assigneeName: approverName.get((r as { assigneeId?: string | null }).assigneeId ?? "") ?? null,
   }));
 }
 
@@ -129,24 +134,41 @@ export async function POST(req: NextRequest) {
       : body.departmentId != null
         ? [body.departmentId]
         : [];
-    const departmentIds = [...new Set(rawDeptIds.map((x) => Number(x)))];
-    if (departmentIds.length === 0) return jsonError("Chọn ít nhất 1 phòng nhận nhiệm vụ");
+    const departmentIds = [...new Set(rawDeptIds.map((x) => Number(x)).filter(Boolean))];
+    let assigneeId: string | null | undefined;
+    try {
+      assigneeId = await parseAssignee(body.assigneeId);
+    } catch (e) {
+      return jsonError((e as Error).message);
+    }
+    if (assigneeId && !hasAction(session, moduleCode, "assign")) return jsonError("Không có quyền giao việc cho Phó Giám đốc", 403);
+    if (departmentIds.length === 0 && !assigneeId) return jsonError("Chọn ít nhất 1 phòng hoặc Phó Giám đốc nhận nhiệm vụ");
 
     const result = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(tasks)
-        .values({ ...common, departmentId: null, meetingId: body.meetingId ? Number(body.meetingId) : null })
+        .values({
+          ...common,
+          departmentId: null,
+          meetingId: body.meetingId ? Number(body.meetingId) : null,
+          assigneeId: assigneeId ?? null,
+          assigneeStatus: assigneeId ? "todo" : null,
+        })
         .returning();
-      await tx.insert(taskDepartments).values(departmentIds.map((departmentId) => ({ taskId: row.id, departmentId })));
-      await setTaskLead(tx, row.id, departmentIds, body.leadDepartmentId);
+      if (departmentIds.length) {
+        await tx.insert(taskDepartments).values(departmentIds.map((departmentId) => ({ taskId: row.id, departmentId })));
+        await setTaskLead(tx, row.id, departmentIds, body.leadDepartmentId);
+      }
       return row;
     });
 
     await notifyAssigned([result.id], session);
     const deptCodes = (await db.select({ code: departments.code }).from(departments).where(inArray(departments.id, departmentIds))).map((d) => d.code);
-    await audit(session, "task.create", `Tạo công việc "${result.title}" giao cho ${deptCodes.join(", ")}`, {
+    const assigneeName = assigneeId ? (await db.select({ n: users.fullName }).from(users).where(eq(users.id, assigneeId)))[0]?.n : null;
+    const to = [...deptCodes, ...(assigneeName ? [`PGĐ ${assigneeName}`] : [])];
+    await audit(session, "task.create", `Tạo công việc "${result.title}" giao cho ${to.join(", ")}`, {
       entityId: result.id,
-      meta: { departments: deptCodes, dueDate: result.dueDate },
+      meta: { departments: deptCodes, assignee: assigneeName, dueDate: result.dueDate },
     });
     const [withDepts] = await attachDepartments([result]);
     return NextResponse.json({ task: withDepts }, { status: 201 });

@@ -7,6 +7,7 @@ import { notifyBranchTasksAssigned } from "@/lib/email";
 import { notifyAssigned } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
 import { setTaskLead } from "@/lib/task-lead";
+import { listDeputies } from "@/lib/task-assignee";
 
 type IncomingTask = {
   title: string;
@@ -16,6 +17,7 @@ type IncomingTask = {
   leadDepartmentId?: number | null; // phòng chủ trì (mặc định: phòng đầu tiên)
   description?: string | null; // ý chi tiết (các dòng "+" bên dưới)
   expectedOutput?: string | null; // sản phẩm / đầu ra
+  assigneeId?: string | null; // Phó Giám đốc nhận việc
 };
 
 /**
@@ -36,9 +38,14 @@ export async function POST(req: NextRequest) {
 
   for (const t of incomingTasks) {
     if (!t.title?.toString().trim()) return jsonError("Có nhiệm vụ thiếu tiêu đề");
-    if (!Array.isArray(t.departmentIds) || t.departmentIds.length === 0) {
-      return jsonError(`Nhiệm vụ "${t.title}" chưa gắn Phòng nào`);
+    if (!Array.isArray(t.departmentIds)) t.departmentIds = [];
+    if (t.departmentIds.length === 0 && !t.assigneeId) {
+      return jsonError(`Nhiệm vụ "${t.title}" chưa gắn Phòng hoặc Phó Giám đốc nào`);
     }
+  }
+  const deputyIds = new Set((await listDeputies()).map((d) => d.id));
+  for (const t of incomingTasks) {
+    if (t.assigneeId && !deputyIds.has(String(t.assigneeId))) return jsonError(`Nhiệm vụ "${t.title}": người nhận phải là Phó Giám đốc`);
   }
 
   const validDeptIds = new Set((await db.select().from(departments)).map((d) => d.id));
@@ -68,6 +75,8 @@ export async function POST(req: NextRequest) {
           title: t.title.toString().trim(),
           description: t.description?.toString().trim() || null,
           expectedOutput: t.expectedOutput?.toString().trim() || null,
+          assigneeId: t.assigneeId ? String(t.assigneeId) : null,
+          assigneeStatus: t.assigneeId ? "todo" : null,
           level: "branch",
           status: "todo",
           priority: t.priority ?? "normal",
@@ -79,8 +88,10 @@ export async function POST(req: NextRequest) {
         .returning();
 
       const deptIds = [...new Set(t.departmentIds.map(Number))];
-      await tx.insert(taskDepartments).values(deptIds.map((departmentId) => ({ taskId: row.id, departmentId })));
-      await setTaskLead(tx, row.id, deptIds, t.leadDepartmentId);
+      if (deptIds.length) {
+        await tx.insert(taskDepartments).values(deptIds.map((departmentId) => ({ taskId: row.id, departmentId })));
+        await setTaskLead(tx, row.id, deptIds, t.leadDepartmentId);
+      }
 
       createdTasks.push({ ...row, departmentIds: deptIds });
     }

@@ -399,7 +399,35 @@ type ExtractedRow = {
   leadId?: number; // phòng chủ trì (mặc định phòng đầu tiên)
   description: string; // ý chi tiết (các dòng "+" bên dưới trong biên bản)
   expectedOutput: string; // "Rõ sản phẩm": sản phẩm / đầu ra cần có
+  assigneeId: string; // Phó Giám đốc nhận việc ("" = không)
 };
+
+type Deputy = { id: string; fullName: string };
+
+/** Ô chọn Phó Giám đốc nhận việc (khi việc thuộc Ban Giám đốc) */
+function DeputySelect({ id, deputies, value, onChange }: { id: string; deputies: Deputy[]; value: string; onChange: (v: string) => void }) {
+  if (deputies.length === 0) return null;
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <label htmlFor={id} className="shrink-0 text-xs font-medium text-muted">PGĐ nhận việc</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`field h-9 flex-1 text-[13px] ${value ? "border-cyan-300 bg-cyan-50" : ""}`}>
+        <option value="">— Không —</option>
+        {deputies.map((u) => (
+          <option key={u.id} value={u.id}>{u.fullName}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+const norm = (x: string) => x.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+/** Biên bản ghi rõ họ tên Phó Giám đốc trong dòng việc → chọn sẵn đồng chí đó */
+function guessDeputy(text: string, deputies: Deputy[]) {
+  const t = norm(text);
+  // Bỏ học hàm/học vị đứng trước tên (TS., ThS., PGS.TS., BSCKII. …) — biên bản thường chỉ ghi họ tên
+  const bare = (n: string) => norm(n).replace(/^(?:(?:pgs|gs|ts|ths|bs|bscki|bsckii|cn|ks|ds)\.\s*)+/, "").trim();
+  return deputies.find((u) => bare(u.fullName).length > 3 && t.includes(bare(u.fullName)))?.id ?? "";
+}
 
 /** Phòng chủ trì thực tế của một dòng: phòng đã chọn nếu còn trong danh sách, nếu không thì phòng đầu tiên */
 const effectiveLead = (r: { leadId?: number; departmentIds: number[] }) =>
@@ -412,6 +440,7 @@ const inputCls = "field";
 function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [deputies, setDeputies] = useState<Deputy[]>([]);
   const [title, setTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
   const [content, setContent] = useState("");
@@ -425,7 +454,10 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
   useEffect(() => {
     fetch("/api/org")
       .then((r) => r.json())
-      .then((d) => setDepartments(d.departments ?? []));
+      .then((d) => {
+        setDepartments(d.departments ?? []);
+        setDeputies(d.deputies ?? []);
+      });
   }, []);
 
   async function runExtract() {
@@ -471,6 +503,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
         section: t.section,
         description: t.description ?? "",
         expectedOutput: "",
+        assigneeId: guessDeputy(`${t.line}\n${t.description ?? ""}`, deputies),
       }))
     );
     setSkipped(data.skipped ?? []);
@@ -518,6 +551,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
           dueDate: r.dueDate || null,
           description: r.description.trim() || null,
           expectedOutput: r.expectedOutput.trim() || null,
+          ...(r.assigneeId ? { assigneeId: r.assigneeId } : {}),
         })),
       }),
     });
@@ -816,15 +850,16 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                           : `Hạn: ${r.dueDate.split("-").reverse().join("/")}`
                         : "Chưa có hạn hoàn thành"}
                     </p>
+                    <DeputySelect id={`pgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => updateRow(r.key, { assigneeId: v })} />
                     <AnimatePresence>
-                      {r.departmentIds.length === 0 && (
+                      {r.departmentIds.length === 0 && !r.assigneeId && (
                         <motion.p
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: "auto" }}
                           exit={{ opacity: 0, height: 0 }}
                           className="mt-1.5 text-xs text-red-500"
                         >
-                          Chưa chọn Phòng nào — nhiệm vụ này sẽ không được gửi.
+                          Chưa chọn Phòng hoặc Phó Giám đốc nào — chưa gửi được.
                         </motion.p>
                       )}
                     </AnimatePresence>
@@ -873,7 +908,7 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                 whileHover={{ scale: 1.01 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={dispatch}
-                disabled={sending || rows.some((r) => r.departmentIds.length === 0)}
+                disabled={sending || rows.some((r) => r.departmentIds.length === 0 && !r.assigneeId)}
                 className="btn btn-primary flex-1"
               >
                 <Send className="h-4 w-4" />
@@ -902,7 +937,8 @@ type EditRow = {
   deleted?: boolean;
   leadId?: number;
   expectedOutput: string;
-  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number; expectedOutput: string };
+  assigneeId: string;
+  orig?: { title: string; departmentIds: number[]; priority: string; dueDate: string; leadId?: number; expectedOutput: string; assigneeId: string };
 };
 
 const STATUS_VN: Record<string, string> = { todo: "Cần làm", in_progress: "Đang thực hiện", done: "Hoàn thành" };
@@ -913,6 +949,7 @@ const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((
 /** Sửa đầu công việc của biên bản nháp; `addOnly` = chỉ bổ sung việc mới (dùng được cả với biên bản đã gửi). */
 function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { meeting: Meeting; addOnly?: boolean; onClose: () => void; onSaved: () => void }) {
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [deputies, setDeputies] = useState<Deputy[]>([]);
   const [rows, setRows] = useState<EditRow[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -923,7 +960,8 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
       fetch("/api/tasks?level=branch").then((r) => r.json()),
     ]).then(([o, t]) => {
       setDepartments(o.departments ?? []);
-      type T = { id: number; title: string; expectedOutput?: string | null; meetingId: number | null; priority: EditRow["priority"]; dueDate: string | null; status: EditRow["status"]; departments?: { id: number }[]; createdAt: string };
+      setDeputies(o.deputies ?? []);
+      type T = { id: number; title: string; expectedOutput?: string | null; assigneeId?: string | null; meetingId: number | null; priority: EditRow["priority"]; dueDate: string | null; status: EditRow["status"]; departments?: { id: number }[]; createdAt: string };
       const list = ((t.tasks ?? []) as T[])
         .filter((x) => x.meetingId === meeting.id)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
@@ -936,9 +974,10 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
             priority: x.priority,
             dueDate: ymdVN(x.dueDate),
             expectedOutput: x.expectedOutput ?? "",
+            assigneeId: x.assigneeId ?? "",
           };
           return { key: `t${x.id}`, id: x.id, status: x.status, ...base, orig: { ...base } } as EditRow;
-        }).concat(addOnly ? [{ key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "" } as EditRow] : [])
+        }).concat(addOnly ? [{ key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "", assigneeId: "" } as EditRow] : [])
       );
     });
   }, [meeting.id]);
@@ -956,7 +995,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
   const addRow = () =>
     setRows((rs) => [
       ...(rs ?? []),
-      { key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "" },
+      { key: `n${Date.now()}`, title: "", departmentIds: [], priority: "normal", dueDate: "", expectedOutput: "", assigneeId: "" },
     ]);
 
   const changed = (r: EditRow) =>
@@ -965,6 +1004,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
       r.priority !== r.orig.priority ||
       r.dueDate !== r.orig.dueDate ||
       r.expectedOutput.trim() !== r.orig.expectedOutput ||
+      r.assigneeId !== r.orig.assigneeId ||
       !sameIds(r.departmentIds, r.orig.departmentIds) ||
       (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig.leadId));
 
@@ -974,7 +1014,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
     del: (rows ?? []).filter((r) => r.id && r.deleted).length,
     add: (rows ?? []).filter((r) => !r.id && !r.deleted).length,
   };
-  const invalid = live.some((r) => !r.title.trim() || r.departmentIds.length === 0);
+  const invalid = live.some((r) => !r.title.trim() || (r.departmentIds.length === 0 && !r.assigneeId));
 
   async function save() {
     if (!rows) return;
@@ -995,6 +1035,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
         if (r.priority !== r.orig!.priority) body.priority = r.priority;
         if (r.dueDate !== r.orig!.dueDate) body.dueDate = r.dueDate || null;
         if (r.expectedOutput.trim() !== r.orig!.expectedOutput) body.expectedOutput = r.expectedOutput.trim();
+        if (r.assigneeId !== r.orig!.assigneeId) body.assigneeId = r.assigneeId || null;
         if (!sameIds(r.departmentIds, r.orig!.departmentIds)) body.departmentIds = r.departmentIds;
         if (r.departmentIds.length > 1 && effectiveLead(r) !== r.orig!.leadId) body.leadDepartmentId = effectiveLead(r);
         await call(`/api/tasks/${r.id}`, { method: "PATCH", body: JSON.stringify(body) }, name);
@@ -1011,6 +1052,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
               priority: r.priority,
               dueDate: r.dueDate || null,
               expectedOutput: r.expectedOutput.trim() || null,
+              ...(r.assigneeId ? { assigneeId: r.assigneeId } : {}),
               meetingId: meeting.id,
             }),
           },
@@ -1136,6 +1178,9 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
                         </button>
                       ))}
                     </div>
+                    <div className="mb-2">
+                      <DeputySelect id={`epgd-${r.key}`} deputies={deputies} value={r.assigneeId} onChange={(v) => update(r.key, { assigneeId: v })} />
+                    </div>
                     {r.departmentIds.length > 1 && (
                       <div className="mb-2">
                         <LeadPicker
@@ -1172,7 +1217,7 @@ function MeetingTasksEditor({ meeting, addOnly = false, onClose, onSaved }: { me
                       {r.id && changed(r) && <span className="font-medium text-amber-700">Đã sửa</span>}
                       {r.status && <span className="text-muted">Trạng thái: {STATUS_VN[r.status]}</span>}
                       {!r.dueDate && <span className="text-[#B45309]">Chưa có hạn hoàn thành</span>}
-                      {r.departmentIds.length === 0 && <span className="text-red-500">Chưa chọn phòng</span>}
+                      {r.departmentIds.length === 0 && !r.assigneeId && <span className="text-red-500">Chưa chọn phòng hoặc PGĐ</span>}
                     </p>
                   </>
                 )}

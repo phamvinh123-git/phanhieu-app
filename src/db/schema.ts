@@ -136,6 +136,10 @@ export const tasks = pgTable("tasks", {
   // Giám đốc xét duyệt việc đã Hoàn thành (dựa trên minh chứng). Bị xoá khi việc rời trạng thái Hoàn thành.
   approvedAt: timestamp("approved_at"),
   approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  // Phó Giám đốc nhận việc (Thư ký chọn khi việc thuộc Ban Giám đốc) + trạng thái phần việc của PGĐ
+  assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+  assigneeStatus: taskStatusEnum("assignee_status"),
+  assigneePrevStatus: taskStatusEnum("assignee_prev_status"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

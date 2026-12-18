@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal, Paperclip, Package } from "lucide-react";
+import { Plus, X, Clock, MessageSquare, Building2, Check, Inbox, Search, CalendarDays, FileText, Flag, Layers, Send, SlidersHorizontal, Paperclip, Package, UserCheck } from "lucide-react";
 import { useMe } from "./MeProvider";
-import { deriveStatus, viewerStatus, deptProgress, isWholeBranchViewer } from "@/lib/task-status";
+import { viewerStatus, deptProgress, isWholeBranchViewer, overallStatus } from "@/lib/task-status";
 import { MeetingFiles } from "./MeetingFiles";
 import { TaskEvidence } from "./TaskEvidence";
 import { LeadPicker, leadText } from "./LeadPicker";
@@ -36,7 +36,12 @@ type Task = {
   evidenceCount?: number; // số lần nộp minh chứng
   approvedAt?: string | null; // Giám đốc đã duyệt hoàn thành
   approvedByName?: string | null;
+  assigneeId?: string | null; // Phó Giám đốc nhận việc (Thư ký chọn khi việc liên quan Ban Giám đốc)
+  assigneeStatus?: "todo" | "in_progress" | "done" | null; // phần việc của PGĐ
+  assigneeName?: string | null;
 };
+
+type Deputy = { id: string; fullName: string };
 
 type Meeting = { id: number; title: string; meetingDate: string };
 
@@ -55,7 +60,7 @@ const MODULE_BY_LEVEL: Record<Level, ModuleCode> = {
   department: "department_tasks",
 };
 
-type QuickFilter = "" | "todo" | "in_progress" | "done" | "overdue" | "joint";
+type QuickFilter = "" | "todo" | "in_progress" | "done" | "overdue" | "joint" | "mine";
 
 const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
   { key: "", label: "Tất cả", color: "#B51F2E" },
@@ -64,10 +69,12 @@ const QUICK_FILTERS: { key: QuickFilter; label: string; color: string }[] = [
   { key: "done", label: "Hoàn thành", color: STATUS_META.done.color },
   { key: "overdue", label: "Quá hạn", color: "#DC3545" },
   { key: "joint", label: "Liên phòng", color: "#7C3AED" },
+  { key: "mine", label: "Giao cho tôi", color: "#0E7490" },
 ];
 
-function matchesQuick(t: Task, f: Exclude<QuickFilter, "">) {
+function matchesQuick(t: Task, f: Exclude<QuickFilter, "">, myId?: string) {
   if (f === "overdue") return isOverdue(t);
+  if (f === "mine") return !!myId && t.assigneeId === myId;
   if (f === "joint") return (t.departments?.length ?? 0) > 1;
   return t.status === f;
 }
@@ -85,10 +92,21 @@ export function KanbanBoard({
   // rawTasks: dữ liệu gốc từ máy chủ (status = trạng thái chung).
   // tasks: theo góc nhìn người xem — Trưởng phòng thấy trạng thái PHẦN VIỆC của phòng mình.
   const [rawTasks, setRawTasks] = useState<Task[]>([]);
-  const tasks = useMemo(
-    () => rawTasks.map((t) => ({ ...t, overallStatus: t.status, status: viewerStatus(t, me?.roles) })),
-    [rawTasks, me]
+  // PGĐ nhận việc (không có quyền đổi trạng thái chung) thấy trạng thái PHẦN VIỆC của mình.
+  const generalMove = (me?.roles ?? []).some(
+    (r) => can(r.role as RoleCode, MODULE_BY_LEVEL[level], "update_status") || can(r.role as RoleCode, MODULE_BY_LEVEL[level], "create")
   );
+  const myId = me?.user?.id;
+  const tasks = useMemo(
+    () =>
+      rawTasks.map((t) => ({
+        ...t,
+        overallStatus: t.status,
+        status: !generalMove && myId && t.assigneeId === myId ? t.assigneeStatus ?? "todo" : viewerStatus(t, me?.roles),
+      })),
+    [rawTasks, me, generalMove, myId]
+  );
+  const [deputies, setDeputies] = useState<Deputy[]>([]);
   const [loading, setLoading] = useState(true);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -147,6 +165,8 @@ export function KanbanBoard({
   // Người chỉ có quyền xem (Quản trị, Ban Giám đốc) không đổi trạng thái được
   const canMove = myRoleCodes.some((r) => can(r, moduleCode, "update_status") || can(r, moduleCode, "create"));
   const canAssign = myRoleCodes.some((r) => can(r, moduleCode, "assign"));
+  /** Được đổi trạng thái việc này: có quyền chung, hoặc là PGĐ nhận việc. */
+  const canMoveTask = (t: Task) => canMove || (level === "branch" && !!myId && t.assigneeId === myId);
 
   const loadTasks = useCallback(() => {
     setLoading(true);
@@ -160,7 +180,10 @@ export function KanbanBoard({
     loadTasks();
     fetch("/api/org")
       .then((r) => r.json())
-      .then((data) => setDepartments(data.departments ?? []));
+      .then((data) => {
+        setDepartments(data.departments ?? []);
+        setDeputies(data.deputies ?? []);
+      });
   }, [loadTasks]);
 
   // Chỉ nhiệm vụ cấp Phân Hiệu mới gắn với 1 cuộc họp cụ thể (được trích
@@ -179,9 +202,11 @@ export function KanbanBoard({
 
   function deptBadge(t: Task) {
     if (level === "department") return deptName(t.departmentId);
-    if (!t.departments || t.departments.length === 0) return "";
-    if (t.departments.length === 1) return t.departments[0].name;
-    return leadText(t.departments); // "Chủ trì: X · Phối hợp: Y, Z"
+    const pgd = t.assigneeId ? `PGĐ ${t.assigneeName ?? ""}`.trim() : "";
+    let units = "";
+    if (t.departments?.length === 1) units = t.departments[0].name;
+    else if (t.departments && t.departments.length > 1) units = leadText(t.departments); // "Chủ trì: X · Phối hợp: Y, Z"
+    return [pgd, units].filter(Boolean).join(" · ");
   }
 
   function cancelPress() {
@@ -191,7 +216,7 @@ export function KanbanBoard({
   }
 
   function onCardTouchStart(e: React.TouchEvent, t: Task) {
-    if (!canMove || e.touches.length !== 1) return;
+    if (!canMoveTask(t) || e.touches.length !== 1) return;
     const { clientX: x, clientY: y } = e.touches[0];
     cancelPress();
     pressStart.current = { x, y };
@@ -279,11 +304,21 @@ export function KanbanBoard({
 
   /** Đổi trạng thái hiển thị (Trưởng phòng: phần việc của phòng mình; Thư ký/lãnh đạo: cả việc) */
   function applyStatusLocally(t: Task, status: Task["status"]): Task {
-    if (t.level !== "branch" || !t.departments?.length) return { ...t, status };
+    if (t.level !== "branch" || (!t.departments?.length && !t.assigneeId)) return { ...t, status };
+    if (!generalMove && t.assigneeId === myId) {
+      // PGĐ nhận việc: chỉ đổi phần việc của mình
+      return { ...t, assigneeStatus: status, status: overallStatus((t.departments ?? []).map((d) => d.status ?? "todo"), { id: t.assigneeId!, status }) };
+    }
     const whole = isWholeBranchViewer(me?.roles);
     const mine = new Set((me?.roles ?? []).map((r) => r.departmentId).filter((x): x is number => x != null));
-    const departments = t.departments.map((d) => (whole || mine.has(d.id) ? { ...d, status } : d));
-    return { ...t, departments, status: deriveStatus(departments.map((d) => d.status ?? "todo")) };
+    const departments = (t.departments ?? []).map((d) => (whole || mine.has(d.id) ? { ...d, status } : d));
+    const assigneeStatus = t.assigneeId && whole ? status : t.assigneeStatus;
+    return {
+      ...t,
+      departments,
+      assigneeStatus,
+      status: overallStatus(departments.map((d) => d.status ?? "todo"), { id: t.assigneeId ?? null, status: assigneeStatus ?? null }),
+    };
   }
 
   async function updateStatus(taskId: number, status: Task["status"]) {
@@ -317,7 +352,7 @@ export function KanbanBoard({
     (t: Task) => {
       const q = query.trim().toLowerCase();
       if (q && !t.title.toLowerCase().includes(q)) return false;
-      if (quick && !matchesQuick(t, quick)) return false;
+      if (quick && !matchesQuick(t, quick, me?.user?.id)) return false;
       if (priorityFilter && t.priority !== priorityFilter) return false;
       if (deptFilter) {
         const ids = level === "department" ? [t.departmentId] : (t.departments ?? []).map((d) => d.id);
@@ -371,9 +406,9 @@ export function KanbanBoard({
       {/* Bộ lọc */}
       <div className="todo-card mb-5 p-4">
         <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
-          {QUICK_FILTERS.filter((f) => f.key !== "joint" || level === "branch").map((f) => {
+          {QUICK_FILTERS.filter((f) => (f.key !== "joint" || level === "branch") && (f.key !== "mine" || tasks.some((t) => myId && t.assigneeId === myId))).map((f) => {
             const active = quick === f.key;
-            const count = f.key ? tasks.filter((t) => matchesQuick(t, f.key as Exclude<QuickFilter, "">)).length : tasks.length;
+            const count = f.key ? tasks.filter((t) => matchesQuick(t, f.key as Exclude<QuickFilter, "">, myId)).length : tasks.length;
             return (
               <button
                 key={f.key || "all"}
@@ -590,7 +625,7 @@ export function KanbanBoard({
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.97 }}
                           transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                          draggable={canMove}
+                          draggable={canMoveTask(t)}
                           onDragStart={() => setDragId(t.id)}
                           onTouchStart={(e) => onCardTouchStart(e, t)}
                           onTouchMove={onCardTouchMove}
@@ -598,7 +633,7 @@ export function KanbanBoard({
                           onTouchCancel={cancelPress}
                           onContextMenu={(e) => {
                             // Nhấn giữ trên điện thoại: không hiện menu của trình duyệt
-                            if (canMove && (pressTimer.current || touchDrag)) e.preventDefault();
+                            if (canMoveTask(t) && (pressTimer.current || touchDrag)) e.preventDefault();
                           }}
                           onClick={() => {
                             if (suppressClick.current) return;
@@ -620,7 +655,7 @@ export function KanbanBoard({
                           }`}
                         >
                           <div className="flex items-start gap-2.5">
-                            {canMove && (
+                            {canMoveTask(t) && (
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -802,6 +837,7 @@ export function KanbanBoard({
           <CreateTaskModal
             level={level}
             departments={departments}
+            deputies={deputies}
             myRoles={me?.roles ?? []}
             onClose={() => setShowCreate(false)}
             onCreated={() => {
@@ -819,9 +855,11 @@ export function KanbanBoard({
             task={tasks.find((t) => t.id === shownTask.id) ?? shownTask}
             deptName={deptName}
             onClose={closeTask}
-            onChangeStatus={canMove ? (status) => updateStatus(shownTask.id, status) : undefined}
+            onChangeStatus={canMoveTask(shownTask) ? (status) => updateStatus(shownTask.id, status) : undefined}
             onReviewed={loadTasks}
             canAssign={canAssign}
+            deputies={deputies}
+            myAssigneePart={!generalMove && !!myId && shownTask.assigneeId === myId}
             onEvidenceCount={(n) => setRawTasks((ts) => ts.map((t) => (t.id === shownTask.id && t.evidenceCount !== n ? { ...t, evidenceCount: n } : t)))}
           />
         )}
@@ -837,12 +875,14 @@ export function KanbanBoard({
 function CreateTaskModal({
   level,
   departments,
+  deputies,
   myRoles,
   onClose,
   onCreated,
 }: {
   level: Level;
   departments: Department[];
+  deputies: Deputy[];
   myRoles: { role: RoleCode; departmentId: number | null }[];
   onClose: () => void;
   onCreated: () => void;
@@ -855,6 +895,8 @@ function CreateTaskModal({
   const [departmentId, setDepartmentId] = useState<number | "">("");
   const [departmentIds, setDepartmentIds] = useState<number[]>([]);
   const [leadId, setLeadId] = useState<number | null>(null);
+  const [assigneeId, setAssigneeId] = useState("");
+  const canPickDeputy = level === "branch" && deputies.length > 0 && myRoles.some((r) => can(r.role, "branch_tasks", "assign"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -870,7 +912,7 @@ function CreateTaskModal({
     setError(null);
     const body =
       level === "branch"
-        ? { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId }
+        ? { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentIds, leadDepartmentId: leadId, ...(assigneeId ? { assigneeId } : {}) }
         : { level, title, description, expectedOutput, priority, dueDate: dueDate || null, departmentId };
     const res = await fetch("/api/tasks", {
       method: "POST",
@@ -926,6 +968,18 @@ function CreateTaskModal({
                 </label>
               ))}
             </div>
+            {canPickDeputy && (
+              <div className="mt-3">
+                <label htmlFor="ct-assignee" className="field-label">Phó Giám đốc nhận việc (nếu việc thuộc Ban Giám đốc)</label>
+                <select id="ct-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="field">
+                  <option value="">— Không giao Phó Giám đốc —</option>
+                  {deputies.map((u) => (
+                    <option key={u.id} value={u.id}>{u.fullName}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-muted">Có thể chỉ giao cho Phó Giám đốc, hoặc giao Phó Giám đốc cùng các phòng.</p>
+              </div>
+            )}
             {departmentIds.length > 1 && (
               <div className="mt-2">
                 <LeadPicker
@@ -995,6 +1049,8 @@ function TaskDetailDrawer({
   onEvidenceCount,
   onReviewed,
   canAssign,
+  deputies = [],
+  myAssigneePart = false,
 }: {
   task: Task;
   deptName: (id: number | null) => string;
@@ -1003,6 +1059,8 @@ function TaskDetailDrawer({
   onEvidenceCount?: (n: number) => void;
   onReviewed?: () => void;
   canAssign?: boolean;
+  deputies?: Deputy[];
+  myAssigneePart?: boolean;
 }) {
   const [comments, setComments] = useState<{ id: number; content: string; userName: string | null; createdAt: string }[]>([]);
   const [content, setContent] = useState("");
@@ -1061,6 +1119,21 @@ function TaskDetailDrawer({
     onReviewed?.();
   }
 
+  const [assigneeSaving, setAssigneeSaving] = useState(false);
+  const [assigneeError, setAssigneeError] = useState<string | null>(null);
+  async function changeAssignee(id: string) {
+    setAssigneeSaving(true);
+    setAssigneeError(null);
+    const res = await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assigneeId: id || null }),
+    }).catch(() => null);
+    setAssigneeSaving(false);
+    if (!res?.ok) setAssigneeError((await res?.json().catch(() => ({})))?.error ?? "Không lưu được");
+    onReviewed?.();
+  }
+
   async function changeLead(id: number) {
     setLeadSaving(true);
     await fetch(`/api/tasks/${task.id}`, {
@@ -1100,7 +1173,7 @@ function TaskDetailDrawer({
               {(task.overallStatus ?? task.status) === "done" && task.approvedAt && (
                 <span className="badge badge-done"><Check className="h-3 w-3" /> Đã duyệt</span>
               )}
-              {joint && !wholeViewer && task.overallStatus && task.overallStatus !== task.status && (
+              {((joint && !wholeViewer) || myAssigneePart) && task.overallStatus && task.overallStatus !== task.status && (
                 <span className="badge badge-neutral">Cả việc: {STATUS_META[task.overallStatus].label}</span>
               )}
             </div>
@@ -1115,7 +1188,13 @@ function TaskDetailDrawer({
           {onChangeStatus && (
           <section>
             <h3 className="mb-2 text-[13px] font-semibold text-muted">
-              {joint ? (wholeViewer ? "Cập nhật trạng thái (áp dụng cho tất cả các phòng)" : "Cập nhật phần việc của phòng bạn") : "Cập nhật trạng thái"}
+              {myAssigneePart
+                ? "Cập nhật phần việc của đồng chí (Phó Giám đốc nhận việc)"
+                : joint || (task.assigneeId && task.departments?.length)
+                  ? wholeViewer
+                    ? "Cập nhật trạng thái (áp dụng cho tất cả các phần việc)"
+                    : "Cập nhật phần việc của phòng bạn"
+                  : "Cập nhật trạng thái"}
             </h3>
             <div className="grid grid-cols-3 gap-2">
               {STATUS_COLUMNS.map((c) => {
@@ -1138,6 +1217,42 @@ function TaskDetailDrawer({
               })}
             </div>
           </section>
+          )}
+
+          {task.level === "branch" && (task.assigneeId || (canAssign && deputies.length > 0)) && (
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-muted">
+                <UserCheck className="h-3.5 w-3.5" /> Phó Giám đốc nhận việc
+              </h3>
+              {task.assigneeId ? (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate font-medium text-ink">{task.assigneeName ?? "Phó Giám đốc"}</span>
+                  <StatusBadge status={task.assigneeStatus ?? "todo"} />
+                </div>
+              ) : (
+                <p className="text-sm text-muted">Chưa giao Phó Giám đốc.</p>
+              )}
+              {canAssign && deputies.length > 0 && (
+                <div className={`mt-2 ${assigneeSaving ? "pointer-events-none opacity-60" : ""}`}>
+                  <label htmlFor={`dr-assignee-${task.id}`} className="sr-only">Chọn Phó Giám đốc nhận việc</label>
+                  <select
+                    id={`dr-assignee-${task.id}`}
+                    value={task.assigneeId ?? ""}
+                    onChange={(e) => changeAssignee(e.target.value)}
+                    className="field h-9 text-sm"
+                  >
+                    <option value="">— Không giao Phó Giám đốc —</option>
+                    {deputies.map((u) => (
+                      <option key={u.id} value={u.id}>{u.fullName}</option>
+                    ))}
+                  </select>
+                  {assigneeError && <p className="mt-1 text-xs text-overdue">{assigneeError}</p>}
+                </div>
+              )}
+              {task.assigneeId && (task.departments?.length ?? 0) > 0 && (
+                <p className="mt-1.5 text-xs text-muted">Việc chỉ Hoàn thành khi Phó Giám đốc và các phòng đều xong phần của mình.</p>
+              )}
+            </section>
           )}
 
           {joint && (
@@ -1180,6 +1295,8 @@ function TaskDetailDrawer({
                     </>
                   ) : units.length ? (
                     units.join(", ")
+                  ) : task.assigneeId ? (
+                    "Không qua phòng (PGĐ nhận việc)"
                   ) : (
                     "—"
                   )}
@@ -1328,6 +1445,10 @@ function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boole
   const [reason, setReason] = useState("");
   const depts = task.level === "branch" ? task.departments ?? [] : [];
   const [picked, setPicked] = useState<number[]>(() => depts.map((d) => d.id));
+  const hasAssignee = task.level === "branch" && !!task.assigneeId;
+  const [pickAssignee, setPickAssignee] = useState(true);
+  const partCount = depts.length + (hasAssignee ? 1 : 0);
+  const nothingPicked = partCount > 1 && picked.length === 0 && !(hasAssignee && pickAssignee);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1379,10 +1500,16 @@ function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boole
           placeholder="Ví dụ: thiếu biên bản có chữ ký, cần bổ sung danh sách…"
           className="field resize-y"
         />
-        {depts.length > 1 && (
+        {partCount > 1 && (
           <fieldset>
-            <legend className="mb-1 text-[13px] font-semibold text-ink">Phòng phải làm lại</legend>
+            <legend className="mb-1 text-[13px] font-semibold text-ink">{hasAssignee ? "Phần việc phải làm lại" : "Phòng phải làm lại"}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {hasAssignee && (
+                <label className="flex items-center gap-1.5 text-[13px] text-ink">
+                  <input type="checkbox" checked={pickAssignee} onChange={(e) => setPickAssignee(e.target.checked)} className="h-4 w-4 accent-red-700" />
+                  PGĐ {task.assigneeName ?? ""}
+                </label>
+              )}
               {depts.map((d) => (
                 <label key={d.id} className="flex items-center gap-1.5 text-[13px] text-ink">
                   <input
@@ -1404,8 +1531,15 @@ function ReviewPanel({ task, canReview, onDone }: { task: Task; canReview: boole
           </button>
           <button
             type="button"
-            disabled={busy || !reason.trim() || (depts.length > 1 && picked.length === 0)}
-            onClick={() => send({ decision: "reject", reason, departmentIds: picked })}
+            disabled={busy || !reason.trim() || nothingPicked}
+            onClick={() =>
+              send({
+                decision: "reject",
+                reason,
+                departmentIds: picked,
+                ...(hasAssignee ? { assignee: partCount > 1 ? pickAssignee : true } : {}),
+              })
+            }
             className="btn btn-sm bg-overdue text-white hover:opacity-90"
           >
             Trả về Đang thực hiện

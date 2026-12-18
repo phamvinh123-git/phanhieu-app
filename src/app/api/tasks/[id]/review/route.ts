@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { departments, taskComments, taskDepartments, taskStatusHistory, tasks } from "@/db/schema";
 import { requireSession, isSession, jsonError } from "@/lib/api-helpers";
 import { canReviewTasks, loadTaskAndCheckView } from "@/lib/task-access";
-import { deriveStatus } from "@/lib/task-status";
+import { overallStatus } from "@/lib/task-status";
 import { notifyComment } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
 
@@ -44,16 +44,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .from(taskDepartments)
       .innerJoin(departments, eq(departments.id, taskDepartments.departmentId))
       .where(eq(taskDepartments.taskId, task.id));
-    const wanted = Array.isArray(body.departmentIds) && body.departmentIds.length ? (body.departmentIds as unknown[]).map(Number) : rows.map((r) => r.id);
+    // Không chọn gì = trả lại tất cả các phần (các phòng + PGĐ nhận việc)
+    const picked = (Array.isArray(body.departmentIds) && body.departmentIds.length) || body.assignee === true;
+    const wanted = picked ? ((body.departmentIds ?? []) as unknown[]).map(Number) : rows.map((r) => r.id);
+    const backAssignee = !!task.assigneeId && (picked ? body.assignee === true : true);
     const target = rows.filter((r) => wanted.includes(r.id));
-    if (target.length === 0) return jsonError("Chọn ít nhất 1 phòng cần làm lại");
+    if (target.length === 0 && !backAssignee) return jsonError("Chọn ít nhất 1 phòng hoặc PGĐ cần làm lại");
+    if (target.length) {
+      await db
+        .update(taskDepartments)
+        .set({ status: "in_progress", prevStatus: "done", statusUpdatedAt: now })
+        .where(and(eq(taskDepartments.taskId, task.id), inArray(taskDepartments.id, target.map((t) => t.rowId))));
+    }
+    returnedCodes = [...target.map((t) => t.code), ...(backAssignee ? ["PGĐ"] : [])];
+    const aStatus = backAssignee ? "in_progress" : task.assigneeStatus;
+    const overall = overallStatus(rows.map((r) => (wanted.includes(r.id) ? "in_progress" : r.status)), { id: task.assigneeId, status: aStatus });
     await db
-      .update(taskDepartments)
-      .set({ status: "in_progress", prevStatus: "done", statusUpdatedAt: now })
-      .where(and(eq(taskDepartments.taskId, task.id), inArray(taskDepartments.id, target.map((t) => t.rowId))));
-    returnedCodes = target.map((t) => t.code);
-    const overall = deriveStatus(rows.map((r) => (wanted.includes(r.id) ? "in_progress" : r.status)));
-    await db.update(tasks).set({ status: overall, approvedAt: null, approvedBy: null, updatedAt: now }).where(eq(tasks.id, task.id));
+      .update(tasks)
+      .set({
+        status: overall,
+        approvedAt: null,
+        approvedBy: null,
+        updatedAt: now,
+        ...(backAssignee ? { assigneeStatus: "in_progress" as const, assigneePrevStatus: "done" as const } : {}),
+      })
+      .where(eq(tasks.id, task.id));
   } else {
     await db.update(tasks).set({ status: "in_progress", approvedAt: null, approvedBy: null, updatedAt: now }).where(eq(tasks.id, task.id));
   }

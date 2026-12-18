@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, taskDepartments, tasks, userRoles, users } from "@/db/schema";
 import type { SessionPayload } from "./auth";
@@ -40,6 +40,8 @@ export async function recipientsForTask(task: TaskRow, excludeUserId?: string, p
     rows.forEach((r) => ids.add(r.userId));
   }
   if (task.createdBy) ids.add(task.createdBy);
+  // Phó Giám đốc nhận việc (khi nhắc việc: chỉ khi PGĐ chưa xong phần của mình)
+  if (task.assigneeId && !(pendingOnly && task.assigneeStatus === "done")) ids.add(task.assigneeId);
   if (excludeUserId) ids.delete(excludeUserId);
   return [...ids];
 }
@@ -86,7 +88,10 @@ export async function notifyAssigned(taskIds: number[], actor: SessionPayload) {
             type: "assigned" as const,
             taskId,
             actorId: actor.userId,
-            message: `${actor.fullName} giao nhiệm vụ mới cho đơn vị`,
+            message:
+              userId === task.assigneeId
+                ? `${actor.fullName} giao nhiệm vụ cho đồng chí (PGĐ nhận việc)`
+                : `${actor.fullName} giao nhiệm vụ mới cho đơn vị`,
             dedupeKey: `assigned:${taskId}`,
           }))
         )
@@ -129,6 +134,8 @@ export async function ensureDueReminders(session: SessionPayload) {
   const scope = [eq(tasks.createdBy, session.userId)];
   if (deptIds.length && DEPARTMENT_KANBAN_ENABLED) scope.push(and(eq(tasks.level, "department"), inArray(tasks.departmentId, deptIds))!);
   if (branchIds.length) scope.push(inArray(tasks.id, branchIds));
+  // Việc Phó Giám đốc nhận mà chưa xong phần của mình
+  scope.push(and(eq(tasks.assigneeId, session.userId), or(isNull(tasks.assigneeStatus), ne(tasks.assigneeStatus, "done")))!);
 
   const due = await db
     .select({ id: tasks.id, dueDate: tasks.dueDate })

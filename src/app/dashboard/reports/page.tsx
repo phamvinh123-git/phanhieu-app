@@ -191,6 +191,7 @@ export default function ReportsPage() {
     for (const d of depts)
       if (!ownDeptIds || ownDeptIds.has(d.id)) rows.set(d.id, { id: d.id, code: d.code, name: d.name, ...emptyStat(), jointTotal: 0, jointOwnDone: 0 });
     const joint = emptyStat();
+    const deputy = emptyStat(); // việc giao thẳng Phó Giám đốc, không qua phòng nào
     const all = emptyStat();
     for (const t of filteredAllDepts) {
       const ids = deptIdsOf(t);
@@ -206,6 +207,8 @@ export default function ReportsPage() {
       } else if (ids.length === 1) {
         const e = rows.get(ids[0]);
         if (e) addStat(e, t.status, t.dueDate);
+      } else {
+        addStat(deputy, t.status, t.dueDate);
       }
     }
     const list = [...rows.values()];
@@ -216,7 +219,7 @@ export default function ReportsPage() {
       const c = typeof va === "string" ? va.localeCompare(vb as string, "vi") : (va as number) - (vb as number);
       return (sortDir === "asc" ? c : -c) || a.code.localeCompare(b.code);
     });
-    return { list, joint, all };
+    return { list, joint, deputy, all };
   }, [filteredAllDepts, depts, sortKey, sortDir, ownDeptIds]);
 
   function toggleSort(k: DeptSortKey) {
@@ -238,6 +241,7 @@ export default function ReportsPage() {
       head.map(esc).join(","),
       ...deptTable.list.map((x) => line(x, x.code, x.name, [x.jointTotal, x.jointOwnDone]).map(esc).join(",")),
       line(deptTable.joint, "", "Việc liên phòng (nhiều phòng cùng làm)").map(esc).join(","),
+      ...(deptTable.deputy.total ? [line(deptTable.deputy, "", "Việc giao Phó Giám đốc (không qua phòng)").map(esc).join(",")] : []),
       line(deptTable.all, "", "Tổng cộng").map(esc).join(","),
     ];
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -423,6 +427,7 @@ export default function ReportsPage() {
               {[
                 ...deptTable.list.map((x) => ({ kind: "dept" as const, x })),
                 ...(deptTable.joint.total ? [{ kind: "joint" as const, x: deptTable.joint }] : []),
+                ...(deptTable.deputy.total ? [{ kind: "deputy" as const, x: deptTable.deputy }] : []),
                 { kind: "all" as const, x: deptTable.all },
               ].map((r) => {
                 const x = r.x;
@@ -438,7 +443,7 @@ export default function ReportsPage() {
                             <span className="min-w-0 truncate text-xs text-muted">{d.name}</span>
                           </>
                         ) : (
-                          <span className="font-semibold text-ink">{r.kind === "joint" ? "Việc liên phòng (nhiều phòng cùng làm)" : "Tổng cộng"}</span>
+                          <span className="font-semibold text-ink">{r.kind === "joint" ? "Việc liên phòng (nhiều phòng cùng làm)" : r.kind === "deputy" ? "Việc giao Phó Giám đốc (không qua phòng)" : "Tổng cộng"}</span>
                         )}
                       </p>
                       <p className="shrink-0 text-[13px] text-muted">
@@ -465,7 +470,7 @@ export default function ReportsPage() {
                   </>
                 );
                 return (
-                  <li key={d ? d.id : r.kind} className={r.kind === "all" ? "bg-slate-50" : r.kind === "joint" ? "bg-slate-50/50" : ""}>
+                  <li key={d ? d.id : r.kind} className={r.kind === "all" ? "bg-slate-50" : r.kind !== "dept" ? "bg-slate-50/50" : ""}>
                     {d ? (
                       <button
                         onClick={() => setDeptFilter(selected ? "" : String(d.id))}
@@ -562,6 +567,21 @@ export default function ReportsPage() {
                     <td className="text-right tabular-nums text-done">{deptTable.joint.done || "–"}</td>
                     <td className={`text-right tabular-nums ${deptTable.joint.overdue ? "font-semibold text-overdue" : "text-muted"}`}>{deptTable.joint.overdue || "–"}</td>
                     <td className="text-right text-[13px] font-medium tabular-nums text-ink">{pctOf(deptTable.joint)}%</td>
+                    <td />
+                  </tr>
+                )}
+                {deptTable.deputy.total > 0 && (
+                  <tr className="border-t border-line">
+                    <td className="font-medium text-ink">
+                      Việc giao PGĐ
+                      <p className="truncate text-xs font-normal text-muted">Phó Giám đốc nhận, không qua phòng</p>
+                    </td>
+                    <td className="text-right font-semibold tabular-nums text-ink">{deptTable.deputy.total}</td>
+                    <td className="text-right tabular-nums text-muted">{deptTable.deputy.todo || "–"}</td>
+                    <td className="text-right tabular-nums text-progress">{deptTable.deputy.inProgress || "–"}</td>
+                    <td className="text-right tabular-nums text-done">{deptTable.deputy.done || "–"}</td>
+                    <td className={`text-right tabular-nums ${deptTable.deputy.overdue ? "font-semibold text-overdue" : "text-muted"}`}>{deptTable.deputy.overdue || "–"}</td>
+                    <td className="text-right text-[13px] font-medium tabular-nums text-ink">{pctOf(deptTable.deputy)}%</td>
                     <td />
                   </tr>
                 )}

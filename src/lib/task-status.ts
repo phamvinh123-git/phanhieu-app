@@ -9,6 +9,13 @@ export function deriveStatus(statuses: TaskStatus[]): TaskStatus {
   return "in_progress";
 }
 
+/** Trạng thái chung từ các phần việc: các phòng + phần của PGĐ nhận việc (nếu có). */
+export function overallStatus(deptStatuses: TaskStatus[], assignee?: { id: string | null; status: TaskStatus | null }): TaskStatus {
+  const parts = [...deptStatuses];
+  if (assignee?.id) parts.push(assignee.status ?? "todo");
+  return deriveStatus(parts);
+}
+
 type DeptLike = { id: number; status?: TaskStatus };
 type TaskLike = { level: string; status: TaskStatus; departments?: DeptLike[] };
 type ViewerRole = { role: string; departmentId: number | null };

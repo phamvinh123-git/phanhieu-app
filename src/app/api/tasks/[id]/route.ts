@@ -9,7 +9,9 @@ import { audit } from "@/lib/audit";
 import { setTaskLead } from "@/lib/task-lead";
 import { deleteEvidenceFile, evidenceFilesOfTasks } from "@/lib/evidence-files";
 import { notifyAssigned } from "@/lib/notifications";
-import { deriveStatus, STATUS_VN, type TaskStatus } from "@/lib/task-status";
+import { overallStatus, STATUS_VN, type TaskStatus } from "@/lib/task-status";
+import { parseAssignee } from "@/lib/task-assignee";
+import { users } from "@/db/schema";
 
 /** Phòng của nhiệm vụ kèm trạng thái phần việc của từng phòng */
 async function taskDeptRows(taskId: number) {
@@ -94,23 +96,32 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.status && task.level === "branch") {
     const canMoveGeneral =
       hasAction(session, moduleCode, "update_status") || hasAction(session, moduleCode, "create");
-    if (!canMoveGeneral) return jsonError("Không có quyền cập nhật trạng thái", 403);
-    const statusAction = hasAction(session, moduleCode, "update_status") ? "update_status" : "create";
-    const statusScope = resolveScope(session, moduleCode, statusAction);
-    if (!(await inTaskScope(task, statusScope))) return jsonError("Công việc ngoài phạm vi của bạn", 403);
+    const isAssignee = !!task.assigneeId && task.assigneeId === session.userId;
+    if (!canMoveGeneral && !isAssignee) return jsonError("Không có quyền cập nhật trạng thái", 403);
 
     const rows = await taskDeptRows(task.id);
-    const mine = statusScope.all ? rows : rows.filter((d) => statusScope.departmentIds.includes(d.id));
-    if (mine.length === 0) return jsonError("Công việc ngoài phạm vi của bạn", 403);
+    let mine: typeof rows = [];
+    let scopeAll = false;
+    if (canMoveGeneral) {
+      const statusAction = hasAction(session, moduleCode, "update_status") ? "update_status" : "create";
+      const statusScope = resolveScope(session, moduleCode, statusAction);
+      scopeAll = statusScope.all;
+      mine = statusScope.all ? rows : rows.filter((d) => statusScope.departmentIds.includes(d.id));
+    }
+    // Phần việc của Phó Giám đốc nhận việc: do chính PGĐ đó cập nhật (Thư ký cập nhật cả việc)
+    const assigneePart = !!task.assigneeId && (scopeAll || isAssignee);
+    if (mine.length === 0 && !assigneePart) return jsonError("Công việc ngoài phạm vi của bạn", 403);
+    let aStatus = (task.assigneeStatus ?? "todo") as TaskStatus;
 
     const now = new Date();
     const changes: { code: string; from: TaskStatus; to: TaskStatus }[] = [];
     if (body.status === "reopen") {
       // Mở lại: mỗi phòng đang "Hoàn thành" quay về trạng thái trước đó của phòng
       const doneRows = mine.filter((d) => d.status === "done");
-      if (doneRows.length === 0) return jsonError("Phần việc của bạn chưa ở trạng thái Hoàn thành");
+      const assigneeDone = assigneePart && aStatus === "done";
+      if (doneRows.length === 0 && !assigneeDone) return jsonError("Phần việc của bạn chưa ở trạng thái Hoàn thành");
       let fallback: TaskStatus = "todo";
-      if (statusScope.all) {
+      if (scopeAll) {
         const [last] = await db
           .select({ fromStatus: taskStatusHistory.fromStatus })
           .from(taskStatusHistory)
@@ -124,6 +135,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         changes.push({ code: d.code, from: d.status, to });
         await db.update(taskDepartments).set({ status: to, prevStatus: d.status, statusUpdatedAt: now }).where(eq(taskDepartments.id, d.rowId));
       }
+      if (assigneeDone) {
+        const prev = task.assigneePrevStatus as TaskStatus | null;
+        const to: TaskStatus = prev && prev !== "done" ? prev : fallback;
+        changes.push({ code: "PGĐ", from: "done", to });
+        updates.assigneeStatus = to;
+        updates.assigneePrevStatus = "done";
+        aStatus = to;
+      }
     } else {
       if (!VALID_STATUS.includes(body.status)) return jsonError("Trạng thái không hợp lệ");
       for (const d of mine) {
@@ -131,16 +150,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         changes.push({ code: d.code, from: d.status, to: body.status });
         await db.update(taskDepartments).set({ status: body.status, prevStatus: d.status, statusUpdatedAt: now }).where(eq(taskDepartments.id, d.rowId));
       }
+      if (assigneePart && aStatus !== body.status) {
+        changes.push({ code: "PGĐ", from: aStatus, to: body.status });
+        updates.assigneeStatus = body.status;
+        updates.assigneePrevStatus = aStatus;
+        aStatus = body.status;
+      }
     }
 
     const after = await taskDeptRows(task.id);
-    const overall = deriveStatus(after.map((d) => d.status));
+    const overall = overallStatus(after.map((d) => d.status), { id: task.assigneeId, status: aStatus });
     if (overall !== task.status) {
       updates.status = overall;
       await db.insert(taskStatusHistory).values({ taskId: task.id, fromStatus: task.status, toStatus: overall, changedBy: session.userId });
     }
     if (changes.length) {
-      const joint = after.length > 1;
+      const joint = after.length + (task.assigneeId ? 1 : 0) > 1;
       deptStatusNote =
         `"${task.title}": ` +
         changes.map((c) => `${joint ? `${c.code} ` : ""}${STATUS_VN[c.from]} → ${STATUS_VN[c.to]}`).join("; ") +
@@ -199,6 +224,40 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  // ---- Đổi Phó Giám đốc nhận việc — người có quyền giao việc (Thư ký) ----
+  let assigneeChange: { from: string; to: string } | null = null;
+  if (body.assigneeId !== undefined && task.level === "branch") {
+    if (!hasAction(session, moduleCode, "assign") || !(await inTaskScope(task, resolveScope(session, moduleCode, "assign")))) {
+      return jsonError("Không có quyền giao việc cho Phó Giám đốc", 403);
+    }
+    let next: string | null | undefined;
+    try {
+      next = await parseAssignee(body.assigneeId);
+    } catch (e) {
+      return jsonError((e as Error).message);
+    }
+    if (next !== undefined && next !== task.assigneeId) {
+      const deptRowsNow = await taskDeptRows(task.id);
+      if (!next && deptRowsNow.length === 0 && !(Array.isArray(body.departmentIds) && body.departmentIds.length)) {
+        return jsonError("Việc chưa có phòng nào — không thể bỏ Phó Giám đốc nhận việc");
+      }
+      const name = async (id: string | null) =>
+        id ? (await db.select({ n: users.fullName }).from(users).where(eq(users.id, id)))[0]?.n ?? "?" : "—";
+      assigneeChange = { from: await name(task.assigneeId), to: await name(next) };
+      updates.assigneeId = next;
+      updates.assigneeStatus = next ? "todo" : null;
+      updates.assigneePrevStatus = null;
+      const overall = overallStatus(deptRowsNow.map((d) => d.status), { id: next, status: next ? "todo" : null });
+      const current = (updates.status as TaskStatus | undefined) ?? task.status;
+      if (overall !== current) {
+        updates.status = overall;
+        await db.insert(taskStatusHistory).values({ taskId: task.id, fromStatus: task.status, toStatus: overall, changedBy: session.userId });
+      }
+    }
+  }
+  const assigneeAfter = updates.assigneeId !== undefined ? updates.assigneeId : task.assigneeId;
+  const assigneeStatusAfter = (updates.assigneeStatus !== undefined ? updates.assigneeStatus : task.assigneeStatus) as TaskStatus | null;
+
   // ---- Đổi phòng phụ trách (nhiệm vụ cấp Phân hiệu) — người có quyền giao việc ----
   let deptChange: { from: string[]; to: string[] } | null = null;
   let leadChange: { from: string; to: string } | null = null;
@@ -209,8 +268,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return jsonError("Công việc ngoài phạm vi của bạn", 403);
     }
     const nextIds = [...new Set((body.departmentIds as unknown[]).map((x) => Number(x)).filter(Boolean))];
-    if (nextIds.length === 0) return jsonError("Chọn ít nhất 1 phòng phụ trách");
-    const valid = await db.select().from(departments).where(inArray(departments.id, nextIds));
+    if (nextIds.length === 0 && !assigneeAfter) return jsonError("Chọn ít nhất 1 phòng hoặc Phó Giám đốc nhận việc");
+    const valid = nextIds.length ? await db.select().from(departments).where(inArray(departments.id, nextIds)) : [];
     if (valid.length !== nextIds.length) return jsonError("Phòng ban không hợp lệ");
     const curIds = await getTaskDepartmentIds(task.id);
     const same = curIds.length === nextIds.length && curIds.every((x) => nextIds.includes(x));
@@ -231,9 +290,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         }
       });
       // Giữ phòng chủ trì cũ nếu vẫn còn trong danh sách (trừ khi chọn phòng chủ trì khác)
-      await setTaskLead(db, task.id, nextIds, wantsLead ? Number(body.leadDepartmentId) : leadBefore?.id);
+      if (nextIds.length) await setTaskLead(db, task.id, nextIds, wantsLead ? Number(body.leadDepartmentId) : leadBefore?.id);
       deptChange = { from: curIds.map(code), to: nextIds.map(code) };
-      const overall = deriveStatus((await taskDeptRows(task.id)).map((d) => d.status));
+      const overall = overallStatus((await taskDeptRows(task.id)).map((d) => d.status), { id: assigneeAfter ?? null, status: assigneeStatusAfter });
       const current = (updates.status as TaskStatus | undefined) ?? task.status;
       if (overall !== current) {
         updates.status = overall;
@@ -315,14 +374,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     changed.dueDate = { from: ymd(task.dueDate), to: ymd(updates.dueDate) };
   if (deptChange) changed.departments = { from: deptChange.from.join(", "), to: deptChange.to.join(", ") };
   if (leadChange) changed.lead = leadChange;
+  if (assigneeChange) changed.assignee = assigneeChange;
   if (Object.keys(changed).length) {
-    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", expectedOutput: "sản phẩm đầu ra", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách", lead: "phòng chủ trì" };
+    const FIELD_VN: Record<string, string> = { title: "tiêu đề", description: "mô tả", expectedOutput: "sản phẩm đầu ra", priority: "mức ưu tiên", dueDate: "hạn", departments: "phòng phụ trách", lead: "phòng chủ trì", assignee: "Phó Giám đốc nhận việc" };
     await audit(session, "task.update", `Sửa ${Object.keys(changed).map((k) => FIELD_VN[k]).join(", ")} của "${row.title}"`, {
       entityId: task.id,
       meta: changed,
     });
   }
-  if (deptChange) await notifyAssigned([task.id], session);
+  if (deptChange || assigneeChange?.to !== undefined && updates.assigneeId) await notifyAssigned([task.id], session);
   const depts = task.level === "branch" ? publicDepts(await taskDeptRows(task.id)) : undefined;
   return NextResponse.json({ task: depts ? { ...row, departments: depts } : row });
 }
