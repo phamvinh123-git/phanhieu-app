@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   const url = normalizeFeedUrl(String(body?.url ?? ""));
   if (!url)
     return jsonError(
-      'Địa chỉ không đúng. Dán "Địa chỉ bí mật ở định dạng iCal" của Google Calendar (bắt đầu bằng https://calendar.google.com/calendar/ical/ và kết thúc bằng .ics)'
+      'Địa chỉ không đúng. Dán "Địa chỉ ở định dạng iCal" của Google Calendar (bắt đầu bằng https://calendar.google.com/calendar/ical/ và kết thúc bằng .ics)'
     );
   const existing = await db.select({ id: calendarFeeds.id, url: calendarFeeds.url }).from(calendarFeeds).where(eq(calendarFeeds.userId, session.userId));
   if (existing.some((f) => f.url === url)) return jsonError("Lịch này đã được nối");

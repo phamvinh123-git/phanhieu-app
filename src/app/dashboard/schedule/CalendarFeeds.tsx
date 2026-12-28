@@ -174,7 +174,7 @@ export function CalendarFeedsModal({ onClose }: { onClose: (changed: boolean) =>
         <ol className="mb-3 list-decimal space-y-0.5 pl-5 text-[12.5px] text-slate-600">
           <li>Mở <b>Google Calendar trên máy tính</b> (ứng dụng điện thoại không có mục này).</li>
           <li>Bấm ⚙️ <b>Cài đặt</b> → ở cột trái chọn tên lịch của bạn.</li>
-          <li>Kéo xuống mục <b>Tích hợp lịch</b>, sao chép <b>“Địa chỉ bí mật ở định dạng iCal”</b>.</li>
+          <li>Kéo xuống mục <b>Tích hợp lịch</b>, sao chép <b>“Địa chỉ ở định dạng iCal”</b>.</li>
           <li>Dán vào ô dưới đây rồi bấm <b>Nối lịch</b>.</li>
         </ol>
         <label htmlFor="cf-url" className="field-label">Địa chỉ iCal</label>
