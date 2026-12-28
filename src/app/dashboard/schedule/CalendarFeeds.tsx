@@ -177,7 +177,7 @@ export function CalendarFeedsModal({ onClose }: { onClose: (changed: boolean) =>
           <li>Kéo xuống mục <b>Tích hợp lịch</b>, sao chép <b>“Địa chỉ bí mật ở định dạng iCal”</b>.</li>
           <li>Dán vào ô dưới đây rồi bấm <b>Nối lịch</b>.</li>
         </ol>
-        <label htmlFor="cf-url" className="field-label">Địa chỉ bí mật iCal</label>
+        <label htmlFor="cf-url" className="field-label">Địa chỉ iCal</label>
         <input
           id="cf-url"
           value={url}
