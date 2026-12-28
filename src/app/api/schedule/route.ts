@@ -14,6 +14,7 @@ import {
   onlyDeputyView,
   vnDay,
 } from "@/lib/schedule";
+import { syncDueFeedsInBackground } from "@/lib/calendar-sync";
 
 /** Lịch làm việc Ban Giám đốc trong khoảng from..to (yyyy-mm-dd) */
 export async function GET(req: NextRequest) {
@@ -23,6 +24,8 @@ export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from") ?? "";
   const to = req.nextUrl.searchParams.get("to") ?? "";
   if (!DAY_RE.test(from) || !DAY_RE.test(to)) return jsonError("Thiếu khoảng ngày");
+  // Lịch Google nào quá 15 phút chưa đọc thì đọc lại (chạy nền, lần tải sau sẽ thấy)
+  syncDueFeedsInBackground();
   const deputiesOnly = await onlyDeputyView(session);
   const [members, all] = await Promise.all([scheduleMembers(deputiesOnly), scheduleBetween(from, to)]);
   // Phó Giám đốc chỉ thấy lịch các Phó Giám đốc (lịch của mình luôn thấy)

@@ -271,6 +271,26 @@ export const notifications = pgTable(
 // cả Ban (và Quản trị) xem chung để tránh chồng chéo.
 // ---------------------------------------------------------------------------
 
+// Nối Google Calendar: mỗi thành viên BGĐ dán "Địa chỉ bí mật ở định dạng iCal" của lịch mình;
+// máy chủ tự đọc (khoảng 15 phút/lần) và chép sự kiện vào work_schedules (chỉ đọc, một chiều).
+export const calendarFeeds = pgTable(
+  "calendar_feeds",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    url: text("url").notNull(), // bí mật — không trả về đầy đủ cho giao diện
+    label: varchar("label", { length: 120 }),
+    lastSyncAt: timestamp("last_sync_at"),
+    lastOkAt: timestamp("last_ok_at"),
+    lastError: text("last_error"),
+    lastCount: integer("last_count"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("calendar_feeds_user_idx").on(t.userId)]
+);
+
 export const workSchedules = pgTable(
   "work_schedules",
   {
@@ -284,10 +304,14 @@ export const workSchedules = pgTable(
     title: text("title").notNull(),
     location: text("location"),
     note: text("note"),
+    allDay: boolean("all_day").default(false).notNull(),
+    // Lịch lấy từ Google Calendar (null = nhập tay). Xoá nguồn thì xoá luôn các lịch đã chép.
+    feedId: integer("feed_id").references(() => calendarFeeds.id, { onDelete: "cascade" }),
+    externalUid: text("external_uid"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (t) => [index("work_schedules_day_idx").on(t.day, t.userId)]
+  (t) => [index("work_schedules_day_idx").on(t.day, t.userId), index("work_schedules_feed_idx").on(t.feedId, t.day)]
 );
 
 // ---------------------------------------------------------------------------

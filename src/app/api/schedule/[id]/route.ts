@@ -10,6 +10,8 @@ async function ownItem(id: number, userId: string) {
   const [row] = await db.select().from(workSchedules).where(eq(workSchedules.id, id));
   if (!row) return { error: jsonError("Không tìm thấy lịch", 404) };
   if (row.userId !== userId) return { error: jsonError("Chỉ sửa / xoá được lịch của chính mình", 403) };
+  if (row.feedId != null)
+    return { error: jsonError("Lịch này lấy từ Google Calendar — sửa hoặc xoá bên Google, phần mềm sẽ tự cập nhật", 409) };
   return { row };
 }
 

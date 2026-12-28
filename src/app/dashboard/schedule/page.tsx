@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence } from "framer-motion";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Printer, Trash2, X, MapPin, AlertTriangle, Loader2, ShieldAlert } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Printer, Trash2, X, MapPin, AlertTriangle, Loader2, ShieldAlert, Link2 } from "lucide-react";
+import { CalendarFeedsModal } from "./CalendarFeeds";
 import { useMe } from "@/components/MeProvider";
 import { ModalShell } from "@/components/ModalShell";
 import { PageHeader, EmptyState } from "@/components/ui";
@@ -18,6 +19,8 @@ type Item = {
   title: string;
   location: string | null;
   note: string | null;
+  allDay?: boolean;
+  fromGoogle?: boolean;
 };
 type Resp = { members: Member[]; items: Item[]; canEdit: boolean; me: string; deputiesOnly?: boolean };
 
@@ -35,7 +38,9 @@ function mondayOf(ymd: string) {
 const dm = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
 const dmy = (ymd: string) => ymd.split("-").reverse().join("/");
 const isMorning = (t: string) => t < "12:00";
-const overlap = (a: Item, b: { startTime: string; endTime: string }) => a.startTime < b.endTime && b.startTime < a.endTime;
+const overlap = (a: Item, b: { startTime: string; endTime: string; allDay?: boolean }) =>
+  !a.allDay && !b.allDay && a.startTime < b.endTime && b.startTime < a.endTime;
+const timeLabel = (it: Item) => (it.allDay ? "Cả ngày" : `${it.startTime}–${it.endTime}`);
 
 type Draft = { id?: number; day: string; startTime: string; endTime: string; title: string; location: string; note: string };
 
@@ -50,6 +55,7 @@ export default function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [viewing, setViewing] = useState<Item | null>(null);
+  const [feedsOpen, setFeedsOpen] = useState(false);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
   const key = `${days[0]}|${days[6]}`;
@@ -99,18 +105,23 @@ export default function SchedulePage() {
       <button
         type="button"
         onClick={() =>
-          mine && data?.canEdit
+          mine && data?.canEdit && !it.fromGoogle
             ? setDraft({ id: it.id, day: it.day, startTime: it.startTime, endTime: it.endTime, title: it.title, location: it.location ?? "", note: it.note ?? "" })
             : setViewing(it)
         }
         className={`block w-full rounded-md border px-2 py-1.5 text-left text-[12.5px] leading-snug transition-colors ${
           clash ? "border-[#F5C2C7] bg-[#FEF2F2]" : mine ? "border-red-100 bg-red-50/60 hover:bg-red-50" : "border-line bg-white hover:bg-slate-50"
         }`}
-        title={mine && data?.canEdit ? "Bấm để sửa" : "Bấm để xem"}
+        title={mine && data?.canEdit && !it.fromGoogle ? "Bấm để sửa" : "Bấm để xem"}
       >
-        <span className="block font-semibold tabular-nums text-ink">
-          {it.startTime}–{it.endTime}
-          {clash && <span className="ml-1.5 font-medium text-overdue">· Trùng giờ</span>}
+        <span className="flex items-center gap-1.5 font-semibold tabular-nums text-ink">
+          {timeLabel(it)}
+          {clash && <span className="font-medium text-overdue">· Trùng giờ</span>}
+          {it.fromGoogle && (
+            <span className="ml-auto rounded bg-sky-50 px-1 py-px text-[10.5px] font-medium text-sky-700" title="Lấy từ Google Calendar">
+              Google
+            </span>
+          )}
         </span>
         <span className="block text-ink">{it.title}</span>
         {it.location && (
@@ -131,6 +142,11 @@ export default function SchedulePage() {
             <button onClick={() => window.print()} className="btn btn-secondary print:hidden">
               <Printer className="h-4 w-4" /> In lịch tuần
             </button>
+            {data?.canEdit && (
+              <button onClick={() => setFeedsOpen(true)} className="btn btn-secondary print:hidden">
+                <Link2 className="h-4 w-4" /> Nối Google Calendar
+              </button>
+            )}
             {data?.canEdit && (
               <button onClick={() => openNew()} className="btn btn-primary print:hidden">
                 <Plus className="h-4 w-4" /> Thêm lịch
@@ -251,7 +267,7 @@ export default function SchedulePage() {
                       {list.map((it) => (
                         <div key={it.id}>
                           <p className="mb-0.5 text-xs font-medium text-muted">
-                            {it.userName} · {isMorning(it.startTime) ? "Sáng" : "Chiều"}
+                            {it.userName} · {it.allDay ? "Cả ngày" : isMorning(it.startTime) ? "Sáng" : "Chiều"}
                           </p>
                           <Entry it={it} />
                         </div>
@@ -281,6 +297,17 @@ export default function SchedulePage() {
       </AnimatePresence>
 
       <AnimatePresence>
+        {feedsOpen && (
+          <CalendarFeedsModal
+            onClose={(changed) => {
+              setFeedsOpen(false);
+              if (changed) load();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {viewing && (
           <ModalShell onClose={() => setViewing(null)}>
             <div className="flex items-start justify-between gap-3">
@@ -293,10 +320,15 @@ export default function SchedulePage() {
               </button>
             </div>
             <dl className="mt-3 space-y-1.5 text-sm">
-              <div><dt className="inline text-muted">Thời gian: </dt><dd className="inline font-medium tabular-nums text-ink">{WEEKDAYS[(new Date(`${viewing.day}T00:00:00Z`).getUTCDay() + 6) % 7]} {dmy(viewing.day)}, {viewing.startTime}–{viewing.endTime}</dd></div>
+              <div><dt className="inline text-muted">Thời gian: </dt><dd className="inline font-medium tabular-nums text-ink">{WEEKDAYS[(new Date(`${viewing.day}T00:00:00Z`).getUTCDay() + 6) % 7]} {dmy(viewing.day)}, {timeLabel(viewing)}</dd></div>
               {viewing.location && <div><dt className="inline text-muted">Địa điểm: </dt><dd className="inline text-ink">{viewing.location}</dd></div>}
               {viewing.note && <div><dt className="inline text-muted">Ghi chú: </dt><dd className="inline whitespace-pre-line text-ink">{viewing.note}</dd></div>}
             </dl>
+            {viewing.fromGoogle && (
+              <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-[13px] text-sky-800">
+                Lịch này lấy từ Google Calendar{viewing.userId === data?.me ? " — muốn sửa hoặc xoá thì làm bên Google, phần mềm tự cập nhật sau ít phút." : "."}
+              </p>
+            )}
           </ModalShell>
         )}
       </AnimatePresence>
@@ -324,11 +356,11 @@ function ScheduleForm({
 
   // Lịch khác của chính mình trùng giờ (chỉ cảnh báo, vẫn cho lưu)
   const clash = items.filter(
-    (x) => x.userId === me && x.id !== f.id && x.day === f.day && f.startTime && f.endTime && x.startTime < f.endTime && f.startTime < x.endTime
+    (x) => x.userId === me && x.id !== f.id && !x.allDay && x.day === f.day && f.startTime && f.endTime && x.startTime < f.endTime && f.startTime < x.endTime
   );
   // Thành viên khác cùng có lịch trong khung giờ này (để tránh chồng chéo)
   const others = items.filter(
-    (x) => x.userId !== me && x.day === f.day && f.startTime && f.endTime && x.startTime < f.endTime && f.startTime < x.endTime
+    (x) => x.userId !== me && !x.allDay && x.day === f.day && f.startTime && f.endTime && x.startTime < f.endTime && f.startTime < x.endTime
   );
 
   async function save() {

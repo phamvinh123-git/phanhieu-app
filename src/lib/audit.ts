@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = {
   "schedule.create": "Thêm lịch làm việc",
   "schedule.update": "Sửa lịch làm việc",
   "schedule.delete": "Xoá lịch làm việc",
+  "schedule.feed_add": "Nối Google Calendar",
+  "schedule.feed_remove": "Bỏ nối Google Calendar",
   "user.create": "Tạo tài khoản",
   "user.lock": "Tạm khoá tài khoản",
   "user.unlock": "Mở khoá tài khoản",

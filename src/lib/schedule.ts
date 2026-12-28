@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { departments, userRoles, users, workSchedules } from "@/db/schema";
 import { roleIsActive } from "./role-expiry";
@@ -67,6 +67,8 @@ export async function scheduleBetween(from: string, to: string) {
       title: workSchedules.title,
       location: workSchedules.location,
       note: workSchedules.note,
+      allDay: workSchedules.allDay,
+      fromGoogle: sql<boolean>`${workSchedules.feedId} is not null`,
     })
     .from(workSchedules)
     .innerJoin(users, eq(users.id, workSchedules.userId))
@@ -95,7 +97,7 @@ export async function overlapsOf(userId: string, day: string, startTime: string,
     .select()
     .from(workSchedules)
     .where(and(eq(workSchedules.userId, userId), eq(workSchedules.day, day)));
-  return same.filter((x) => x.id !== exceptId && x.startTime < endTime && startTime < x.endTime);
+  return same.filter((x) => x.id !== exceptId && !x.allDay && x.startTime < endTime && startTime < x.endTime);
 }
 
 export const vnDay = (d: string) => d.split("-").reverse().join("/");
