@@ -776,9 +776,12 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96 }}
                     transition={{ delay: i * 0.03, type: "spring", stiffness: 340, damping: 30 }}
-                    className="rounded-lg border border-line p-3"
+                    className={`rounded-lg border p-3 ${
+                      (r.bgd ? !r.assigneeId : r.departmentIds.length === 0) ? "border-amber-300 bg-amber-50/40" : "border-line"
+                    }`}
                   >
                     <div className="mb-2 flex items-start gap-2">
+                      <span className="mt-2 w-6 shrink-0 text-right text-xs font-semibold tabular-nums text-muted">{i + 1}.</span>
                       <textarea
                         value={r.title}
                         onChange={(e) => updateRow(r.key, { title: e.target.value })}
@@ -914,6 +917,19 @@ function DispatchWizard({ onClose, onDone }: { onClose: () => void; onDone: () =
                 </motion.p>
               )}
             </AnimatePresence>
+
+            {(() => {
+              const noDeputy = rows.flatMap((r, i) => (r.bgd && !r.assigneeId ? [i + 1] : []));
+              const noDept = rows.flatMap((r, i) => (!r.bgd && r.departmentIds.length === 0 ? [i + 1] : []));
+              if (!noDeputy.length && !noDept.length) return null;
+              return (
+                <p role="status" className="rounded-lg bg-[#FFF8EE] px-3 py-2 text-[13px] text-[#92400E]">
+                  Chưa gửi được:
+                  {noDeputy.length > 0 && <> việc số {noDeputy.join(", ")} là việc Ban Giám đốc nhưng chưa chọn <b>Phó Giám đốc nhận việc</b>.</>}
+                  {noDept.length > 0 && <> việc số {noDept.join(", ")} chưa chọn phòng.</>} Chọn xong (hoặc xoá việc đó) mới gửi được.
+                </p>
+              );
+            })()}
 
             <div className="flex gap-2">
               <button
